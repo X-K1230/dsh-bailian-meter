@@ -1,9 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { TYPERT } from "../typert.host.js";
+import { TYPERT, type Invocation } from "../src/typert.host.js";
 
 const PACKAGE = "@x-k1230/dsh-bailian-meter";
-const byMethod = (method) => TYPERT.invocations.find((item) => item.method === method);
+function byMethod(method: string): Invocation {
+  const item = TYPERT.invocations.find((entry) => entry.method === method);
+  assert.ok(item, `缺少 ${method} 调用`);
+  return item;
+}
 
 test("Host 清单只暴露三个 bailianMeter direct 调用", () => {
   assert.equal(TYPERT.package, PACKAGE);
@@ -49,5 +53,5 @@ test("providerIds 结果只接受字符串数组", () => {
   const valid = { fetchedAt: 1, ids: ["my-token-plan"] };
   assert.deepEqual(parse(valid), valid);
   assert.throws(() => parse({ fetchedAt: 1, ids: [42] }), /ids/);
-  assert.throws(() => parse({ fetchedAt: 1, ids: "token-plan" }), /ids/);
+  assert.throws(() => parse({ fetchedAt: 1, ids: "my-token-plan" }), /ids/);
 });

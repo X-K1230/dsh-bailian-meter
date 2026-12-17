@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clampPercent, isLoginRequired, parseCliError, parseUsageOutput, toNumber } from "../normalize.js";
+import { clampPercent, isLoginRequired, parseCliError, parseUsageOutput, toNumber } from "../src/normalize.js";
 
 test("toNumber 与 clampPercent 只接受有限数字或数字字符串", () => {
   assert.equal(toNumber("0.21"), 0.21);
@@ -15,6 +15,7 @@ test("toNumber 与 clampPercent 只接受有限数字或数字字符串", () => 
 test("parseUsageOutput 把接口的 0..1 原始比例转成界面的 0..100 百分数", () => {
   const result = parseUsageOutput('\uFEFF{"hasQuotaData":true,"per1MonthPercentage":0.2102370284,"per1MonthResetTime":1799856000000}\n');
   assert.equal(result.ok, true);
+  if (!result.ok) return;
   assert.equal(result.usage.usedPercent, 21.02370284);
   assert.equal(result.usage.resetAt, 1799856000000);
 });

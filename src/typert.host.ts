@@ -1,36 +1,64 @@
 // Typert Host 清单：声明 bailianMeter 的 3 个 direct 调用。
-// strict codec 的 typeSymbol 必须与 client.js 的 REMOTE 描述符逐字一致。
+// strict codec 的 typeSymbol 必须与 client.ts 的 REMOTE 描述符逐字一致。
 const PACKAGE = "@x-k1230/dsh-bailian-meter";
 
-const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+export type ValueParser = (value: unknown) => unknown;
 
-function fail(field, expected) {
+export interface ResultCodec {
+  mode: "strict";
+  typeSymbol: string;
+  create: () => { parse: ValueParser };
+}
+
+export interface Invocation {
+  id: string;
+  service: "bailianMeter";
+  namespace: "bailianMeter";
+  method: string;
+  invocation: { kind: "direct" };
+  parameters: unknown[];
+  result: ResultCodec;
+}
+
+export interface HostManifest {
+  package: string;
+  face: "host";
+  schemas: unknown[];
+  invocations: Invocation[];
+  model: { services: unknown[]; events: unknown[]; objects: unknown[] };
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+function fail(field: string, expected: string): never {
   throw new Error(`${PACKAGE} ${field}: 需要 ${expected}`);
 }
 
-function nullableString(field, value) {
+function nullableString(field: string, value: unknown): void {
   if (value !== null && typeof value !== "string") fail(field, "字符串或 null");
 }
 
-function nullableNumber(field, value) {
+function nullableNumber(field: string, value: unknown): void {
   if (value !== null && (typeof value !== "number" || !Number.isFinite(value))) fail(field, "有限数字或 null");
 }
 
-function codec(typeSymbol, parse) {
+function codec(typeSymbol: string, parse: ValueParser): ResultCodec {
   return { mode: "strict", typeSymbol, create: () => ({ parse }) };
 }
 
-const result = (name, parse) => codec(`${PACKAGE}#BailianMeter${name}Result`, parse);
+const result = (name: string, parse: ValueParser): ResultCodec =>
+  codec(`${PACKAGE}#BailianMeter${name}Result`, parse);
 
-function parseUsage(value) {
+function parseUsage(value: unknown): Record<string, unknown> | null {
   if (value === null) return null;
-  if (!isRecord(value)) fail("usage", "对象或 null");
+  if (!isRecord(value)) return fail("usage", "对象或 null");
   nullableNumber("usage.usedPercent", value.usedPercent);
   nullableNumber("usage.resetAt", value.resetAt);
   return value;
 }
 
-function parsePayload(value) {
+function parsePayload(value: unknown): Record<string, unknown> {
   if (!isRecord(value)) fail("result", "对象");
   if (typeof value.fetchedAt !== "number" || !Number.isFinite(value.fetchedAt)) fail("fetchedAt", "有限数字");
   nullableString("error", value.error);
@@ -40,7 +68,7 @@ function parsePayload(value) {
   return value;
 }
 
-function parseProviderList(value) {
+function parseProviderList(value: unknown): Record<string, unknown> {
   if (!isRecord(value)) fail("providers", "对象");
   if (typeof value.fetchedAt !== "number" || !Number.isFinite(value.fetchedAt)) fail("providers.fetchedAt", "有限数字");
   if (!Array.isArray(value.ids)) fail("providers.ids", "字符串数组");
@@ -48,7 +76,7 @@ function parseProviderList(value) {
   return value;
 }
 
-const invocation = (method, parameters, resultCodec) => ({
+const invocation = (method: string, parameters: unknown[], resultCodec: ResultCodec): Invocation => ({
   id: `${PACKAGE}#bailianMeter/${method}`,
   service: "bailianMeter",
   namespace: "bailianMeter",
@@ -58,7 +86,7 @@ const invocation = (method, parameters, resultCodec) => ({
   result: resultCodec,
 });
 
-export const TYPERT = {
+export const TYPERT: HostManifest = {
   package: PACKAGE,
   face: "host",
   schemas: [],

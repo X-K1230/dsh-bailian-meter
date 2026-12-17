@@ -1,10 +1,119 @@
 // Client 半：只负责展示与交互；认证和额度读取都在 Host / bailian-cli 完成。
-window.__ModuleLoader__.load({
+// 单独编译为浏览器脚本，类型导入会在产物中擦除，运行时仍由 DSH 的模块加载器提供 React。
+import type { CSSProperties, FocusEvent as ReactFocusEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from 'react';
+import type { MeterPayload } from './protocol.js';
+
+interface ModuleLoader {
+  load(definition: { id: string; factory(require: (name: string) => unknown): unknown }): void;
+}
+
+interface MeterContext {
+  get(name: string): unknown;
+  remote: { $mount(definition: unknown): unknown };
+  effect(callback: () => () => void): void;
+}
+
+interface SlotRegistry {
+  inject(name: string, factory: () => unknown): void;
+  register(metadata: Record<string, unknown>, component: () => ReactNode): unknown;
+}
+
+type RemoteMethod = 'read' | 'refresh';
+type MeterPhase = 'loading' | 'ready' | 'error';
+type MeterPlacement = 'top' | 'bottom';
+type ViewMode = 'data' | 'loading' | 'unavailable';
+
+interface MeterState {
+  phase: MeterPhase;
+  pending: boolean;
+  payload: MeterPayload | null;
+  message: string | null;
+}
+
+interface TimeInfo {
+  relative: string;
+  absolute: string;
+}
+
+interface MeterProblem {
+  title: string;
+  message: string;
+}
+
+interface DataView {
+  mode: 'data';
+  percent: number;
+  remaining: number;
+  resetAt: number | null;
+  updatedAt: number | null;
+  link: string | null;
+  pending: boolean;
+  stale: boolean;
+  staleProblem: MeterProblem | null;
+  resetInfo: TimeInfo;
+  updatedInfo: TimeInfo;
+  problem: null;
+}
+
+interface LoadingView {
+  mode: 'loading';
+  percent: null;
+  pending: true;
+}
+
+interface UnavailableView {
+  mode: 'unavailable';
+  percent: null;
+  pending: boolean;
+  problem: MeterProblem;
+}
+
+type MeterView = DataView | LoadingView | UnavailableView;
+
+interface PopoverPosition {
+  left: number;
+  top: number;
+  maxHeight: number;
+  originX: number;
+  placement: MeterPlacement;
+  width: number;
+}
+
+interface TriggerBox {
+  left: number;
+  top: number;
+  bottom: number;
+  width: number;
+}
+
+interface ViewportBox {
+  width: number;
+  height: number;
+}
+
+interface SparkProps { size?: number }
+interface RefreshIconProps { size?: number }
+interface UsageRingProps { percent: number | null; mode: ViewMode }
+interface CardHeaderProps { badge: string; mode: string }
+interface LoadingCardProps { uid: number }
+interface UnavailableCardProps { view: UnavailableView; onRefresh: () => void }
+interface MeterCardProps {
+  view: MeterView;
+  onRefresh: () => void;
+  uid: number;
+  popoverRef: RefObject<HTMLDivElement>;
+  position: PopoverPosition | null;
+  onMouseEnter: () => void;
+  onMouseLeave: () => void;
+}
+
+const moduleLoader = (window as unknown as { __ModuleLoader__: ModuleLoader }).__ModuleLoader__;
+moduleLoader.load({
   id: '@x-k1230/dsh-bailian-meter',
   factory(require) {
-    const React = require('react');
-    const { createPortal } = require('react-dom');
-    const h = React.createElement;
+    const React = require('react') as typeof import('react');
+    const { createPortal } = require('react-dom') as typeof import('react-dom');
+    const h: any = React.createElement;
     const { useState, useEffect, useLayoutEffect, useRef, useCallback } = React;
 
     const PACKAGE = '@x-k1230/dsh-bailian-meter';
@@ -12,10 +121,10 @@ window.__ModuleLoader__.load({
     const RING_RADIUS = 8.4;
     const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 
-    // 客户端只声明调用形状；严格校验由 Host 的 typert.host.js 完成，这里直通结果。
-    const passThrough = () => ({ parse: (value) => value });
-    const strict = (typeSymbol) => ({ mode: 'strict', typeSymbol, create: passThrough });
-    const descriptor = (method, typeSymbol) => ({
+    // 客户端只声明调用形状；严格校验由 Host 的 typert.host.ts 编译产物完成，这里直通结果。
+    const passThrough = () => ({ parse: (value: unknown) => value });
+    const strict = (typeSymbol: string) => ({ mode: 'strict', typeSymbol, create: passThrough });
+    const descriptor = (method: string, typeSymbol: string) => ({
       id: `${PACKAGE}#bailianMeter/${method}`,
       service: 'bailianMeter',
       namespace: 'bailianMeter',
@@ -33,26 +142,26 @@ window.__ModuleLoader__.load({
       ],
     };
 
-    let ctxRef = null;
-    let mountReady = null;
+    let ctxRef: MeterContext | null = null;
+    let mountReady: Promise<unknown> | null = null;
     let instanceSeed = 0;
 
-    function clampPercent(value) {
+    function clampPercent(value: number): number {
       return Math.max(0, Math.min(100, value));
     }
 
-    function readablePercent(value) {
+    function readablePercent(value: unknown): number | null {
       if (typeof value !== 'number' || !Number.isFinite(value)) return null;
       return clampPercent(value);
     }
 
     // 卡片保留一位小数；装饰性的紧凑胶囊用整数，避免额度很小时被四舍五入成满额。
-    function formatPercent(value) {
+    function formatPercent(value: number | null): string {
       if (value === null) return '—';
       return String(Math.round(value * 10) / 10);
     }
 
-    function formatBadgePercent(value) {
+    function formatBadgePercent(value: number | null): string {
       if (value === null) return '—';
       const rounded = Math.round(value);
       if (value > 0 && rounded === 0) return '<1%';
@@ -60,12 +169,12 @@ window.__ModuleLoader__.load({
       return `${rounded}%`;
     }
 
-    function pad2(value) {
+    function pad2(value: number): string {
       return String(value).padStart(2, '0');
     }
 
     // 卡片通过 portal 挂到 body，按视口坐标定位，不再受输入区 stacking context 限制。
-    function popoverGeometry(triggerRect, viewport, naturalHeight) {
+    function popoverGeometry(triggerRect: TriggerBox, viewport: ViewportBox, naturalHeight: number): PopoverPosition {
       const GAP = 12;
       const EDGE = 12;
       const SIDE_EDGE = 16;
@@ -74,7 +183,7 @@ window.__ModuleLoader__.load({
       const above = Math.max(0, triggerRect.top - GAP - EDGE);
       const below = Math.max(0, viewport.height - triggerRect.bottom - GAP - EDGE);
       const viewportHeight = Math.max(0, viewport.height - EDGE * 2);
-      let placement = 'top';
+      let placement: MeterPlacement = 'top';
       let top = Math.max(EDGE, triggerRect.top - GAP - naturalHeight);
       let maxHeight = viewportHeight;
 
@@ -102,19 +211,19 @@ window.__ModuleLoader__.load({
       };
     }
 
-    function formatAbsoluteDate(timestamp) {
+    function formatAbsoluteDate(timestamp: unknown): string {
       if (typeof timestamp !== 'number' || !Number.isFinite(timestamp)) return '时间未知';
       const date = new Date(timestamp);
       if (Number.isNaN(date.getTime())) return '时间未知';
       return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日 ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
     }
 
-    function formatResetInfo(timestamp, now) {
+    function formatResetInfo(timestamp: unknown, now: number): TimeInfo {
       if (typeof timestamp !== 'number' || !Number.isFinite(timestamp)) {
         return { relative: '重置时间未知', absolute: '以百炼控制台为准' };
       }
       const remaining = timestamp - now;
-      let relative;
+      let relative: string;
       if (remaining <= 0) {
         relative = '即将重置';
       } else if (remaining >= 86400000) {
@@ -129,12 +238,12 @@ window.__ModuleLoader__.load({
       return { relative, absolute: formatAbsoluteDate(timestamp) };
     }
 
-    function formatUpdatedInfo(timestamp, now) {
+    function formatUpdatedInfo(timestamp: unknown, now: number): TimeInfo {
       if (typeof timestamp !== 'number' || !Number.isFinite(timestamp)) {
         return { relative: '更新时间未知', absolute: ' ' };
       }
       const elapsed = Math.max(0, now - timestamp);
-      let relative;
+      let relative: string;
       if (elapsed < 60000) relative = '刚刚更新';
       else if (elapsed < 3600000) relative = `${Math.floor(elapsed / 60000)} 分钟前更新`;
       else if (elapsed < 86400000) relative = `${Math.floor(elapsed / 3600000)} 小时前更新`;
@@ -142,7 +251,7 @@ window.__ModuleLoader__.load({
       return { relative, absolute: formatAbsoluteDate(timestamp) };
     }
 
-    function humanizeError(raw, detail) {
+    function humanizeError(raw: unknown, detail: unknown): MeterProblem {
       const code = typeof raw === 'string' ? raw.trim() : '';
       const text = typeof detail === 'string' ? detail.replace(/\s+/g, ' ').trim() : '';
       if (code === 'login-required' || /not logged in|notlogined|login[ ._-]?required|session.{0,24}(expired|invalid)|unauthori[sz]ed|未登录|登录.{0,12}(过期|失效)/i.test(`${code} ${text}`)) {
@@ -173,7 +282,7 @@ window.__ModuleLoader__.load({
       };
     }
 
-    function buildView(state, now) {
+    function buildView(state: MeterState, now: number): MeterView {
       const payload = state.payload || null;
       const usage = payload && payload.usage ? payload.usage : null;
       const percent = readablePercent(usage ? usage.usedPercent : null);
@@ -182,7 +291,7 @@ window.__ModuleLoader__.load({
       const payloadDetail = payload && typeof payload.detail === 'string' ? payload.detail : null;
       const deliveryError = state.message || null;
 
-      if (percent !== null && payloadError === null) {
+      if (percent !== null && payload !== null && payloadError === null) {
         return {
           mode: 'data',
           percent,
@@ -211,39 +320,40 @@ window.__ModuleLoader__.load({
       };
     }
 
-    async function invokeRemote(method) {
+    async function invokeRemote<T>(method: RemoteMethod): Promise<T> {
       await mountReady;
-      const remote = ctxRef === null ? undefined : ctxRef.get('remote.bailianMeter');
+      const remote = (ctxRef === null ? undefined : ctxRef.get('remote.bailianMeter')) as
+        Partial<Record<RemoteMethod, () => Promise<unknown>>> | undefined;
       if (!remote || typeof remote[method] !== 'function') throw new Error('remote-unavailable');
-      const result = await remote[method]();
-      if (!result || result.ok === false) {
-        const reason = result && result.error ? result.error.message || String(result.error) : 'remote-failed';
+      const call = remote[method] as () => Promise<unknown>;
+      const result = await call();
+      if (!result || typeof result !== 'object') throw new Error('remote-failed');
+      const envelope = result as { ok?: boolean; error?: { message?: string } | string; value?: unknown };
+      if (envelope.ok === false) {
+        const reason = envelope.error ? (typeof envelope.error === 'string' ? envelope.error : envelope.error.message || 'remote-failed') : 'remote-failed';
         throw new Error(reason);
       }
-      return result && typeof result === 'object' && 'value' in result ? result.value : result;
+      return ('value' in envelope ? envelope.value : result) as T;
     }
 
-    function useMeter() {
-      const [state, setState] = useState({ phase: 'loading', pending: true, payload: null, message: null });
+    function useMeter(): { state: MeterState; refresh: () => void } {
+      const [state, setState] = useState<MeterState>({ phase: 'loading', pending: true, payload: null, message: null });
       const stateRef = useRef(state);
       stateRef.current = state;
       const sequence = useRef(0);
 
-      const load = useCallback(async (method) => {
+      const load = useCallback(async (method: RemoteMethod): Promise<void> => {
         const requestId = ++sequence.current;
         setState((previous) => ({ ...previous, phase: previous.payload ? previous.phase : 'loading', pending: true }));
         try {
-          const payload = await invokeRemote(method);
+          const payload = await invokeRemote<MeterPayload>(method);
           if (requestId !== sequence.current) return;
           setState({ phase: 'ready', pending: false, payload, message: null });
         } catch (error) {
           if (requestId !== sequence.current) return;
           const message = error instanceof Error ? error.message : String(error);
           setState((previous) => ({
-            phase: previous.payload ? 'ready' : 'error',
-            pending: false,
-            payload: previous.payload,
-            message,
+            phase: previous.payload ? 'ready' : 'error', pending: false, payload: previous.payload, message,
           }));
         }
       }, []);
@@ -270,7 +380,7 @@ window.__ModuleLoader__.load({
       return { state, refresh };
     }
 
-    function Spark({ size = 16 }) {
+    function Spark({ size = 16 }: SparkProps): ReactNode {
       return h('svg', {
         viewBox: '0 0 20 20', width: size, height: size, fill: 'currentColor',
         'aria-hidden': true, focusable: 'false', style: { display: 'block' },
@@ -279,7 +389,7 @@ window.__ModuleLoader__.load({
       }));
     }
 
-    function RefreshIcon({ size = 15 }) {
+    function RefreshIcon({ size = 15 }: RefreshIconProps): ReactNode {
       return h('svg', {
         viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor',
         strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
@@ -287,7 +397,7 @@ window.__ModuleLoader__.load({
       }, h('path', { d: 'M20 11a8 8 0 0 0-14.9-3M4 3.5V8h4.5M4 13a8 8 0 0 0 14.9 3M20 20.5V16h-4.5' }));
     }
 
-    function UsageRing({ percent, mode }) {
+    function UsageRing({ percent, mode }: UsageRingProps): ReactNode {
       if (mode === 'unavailable') {
         return h('span', { className: 'bm-ring-fallback', 'aria-hidden': 'true' }, '!');
       }
@@ -314,7 +424,7 @@ window.__ModuleLoader__.load({
       }) : null);
     }
 
-    function CardHeader({ badge, mode }) {
+    function CardHeader({ badge, mode }: CardHeaderProps): ReactNode {
       return h('div', { className: 'bm-card__header' },
         h('div', { className: 'bm-identity' },
           h('span', { className: 'bm-identity__mark' }, h(Spark, { size: 15 })),
@@ -325,7 +435,7 @@ window.__ModuleLoader__.load({
           h('span', { className: 'bm-status__dot', 'aria-hidden': 'true' }), badge));
     }
 
-    function LoadingCard({ uid }) {
+    function LoadingCard({ uid }: LoadingCardProps): ReactNode {
       return h(React.Fragment, null,
         h(CardHeader, { badge: '读取中', mode: 'loading' }),
         h('div', { className: 'bm-skeleton', 'aria-hidden': 'true' },
@@ -338,7 +448,7 @@ window.__ModuleLoader__.load({
         h('p', { className: 'bm-loading-copy', id: `bm-loading-${uid}` }, '正在向本机百炼 CLI 获取本月用量…'));
     }
 
-    function UnavailableCard({ view, onRefresh }) {
+    function UnavailableCard({ view, onRefresh }: UnavailableCardProps): ReactNode {
       const problem = view.problem || humanizeError(null, null);
       return h(React.Fragment, null,
         h(CardHeader, { badge: '离线', mode: 'error' }),
@@ -353,14 +463,14 @@ window.__ModuleLoader__.load({
             view.pending ? '正在重试…' : '重新读取')));
     }
 
-    function MeterCard({ view, onRefresh, uid, popoverRef, position, onMouseEnter, onMouseLeave }) {
+    function MeterCard({ view, onRefresh, uid, popoverRef, position, onMouseEnter, onMouseLeave }: MeterCardProps): ReactNode {
       const headingId = `bm-title-${uid}`;
       let badge = '已同步';
       let statusMode = 'live';
       if (view.pending) { badge = '正在刷新'; statusMode = 'loading'; }
-      else if (view.stale) { badge = '上次结果'; statusMode = 'stale'; }
+      else if (view.mode === 'data' && view.stale) { badge = '上次结果'; statusMode = 'stale'; }
 
-      const style = position
+      const style: CSSProperties = position
         ? {
             left: `${position.left}px`, top: `${position.top}px`, maxHeight: `${position.maxHeight}px`,
             transformOrigin: `${position.originX}px ${position.placement === 'top' ? '100%' : '0%'}`,
@@ -400,7 +510,7 @@ window.__ModuleLoader__.load({
                   h('span', { className: 'bm-fact__label' }, '数据更新'),
                   h('strong', { className: 'bm-fact__value' }, view.updatedInfo.relative),
                   h('span', { className: 'bm-fact__meta' }, view.updatedInfo.absolute))),
-              view.stale ? h('div', { className: 'bm-inline-warning', role: 'status' },
+              view.stale && view.staleProblem ? h('div', { className: 'bm-inline-warning', role: 'status' },
                 h('span', { className: 'bm-inline-warning__mark', 'aria-hidden': 'true' }, 'i'),
                 h('span', null, `${view.staleProblem.title}，当前显示最近一次成功读取的结果。`)) : null,
               h('div', { className: 'bm-footer' },
@@ -410,18 +520,18 @@ window.__ModuleLoader__.load({
                 view.link ? h('a', { className: 'bm-link', href: view.link, target: '_blank', rel: 'noreferrer noopener' }, '管理套餐', h('span', { 'aria-hidden': 'true' }, '↗')) : h('span', { className: 'bm-footer__note' }, '本机 CLI · 自动更新')))));
     }
 
-    function Meter() {
+    function Meter(): ReactNode {
       const { state, refresh } = useMeter();
       const [open, setOpen] = useState(false);
       const [uid] = useState(() => ++instanceSeed);
       const [now, setNow] = useState(() => Date.now());
-      const [position, setPosition] = useState(null);
-      const wrapper = useRef(null);
-      const trigger = useRef(null);
-      const popoverRef = useRef(null);
+      const [position, setPosition] = useState<PopoverPosition | null>(null);
+      const wrapper = useRef<HTMLSpanElement>(null);
+      const trigger = useRef<HTMLButtonElement>(null);
+      const popoverRef = useRef<HTMLDivElement>(null);
       const skipFocusOpen = useRef(false);
-      const openTimer = useRef(null);
-      const closeTimer = useRef(null);
+      const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+      const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
       const clearTimers = useCallback(() => {
         if (openTimer.current !== null) { clearTimeout(openTimer.current); openTimer.current = null; }
@@ -431,7 +541,7 @@ window.__ModuleLoader__.load({
 
       useLayoutEffect(() => {
         if (!open) return undefined;
-        function updatePosition() {
+        function updatePosition(): void {
           const triggerRect = trigger.current && trigger.current.getBoundingClientRect();
           const popover = popoverRef.current;
           if (!triggerRect || !popover) return;
@@ -458,12 +568,13 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (!open) return undefined;
         setNow(Date.now());
-        function onPointerDown(event) {
-          const insideTrigger = wrapper.current && wrapper.current.contains(event.target);
-          const insidePopover = popoverRef.current && popoverRef.current.contains(event.target);
+        function onPointerDown(event: PointerEvent): void {
+          const target = event.target as Node | null;
+          const insideTrigger = wrapper.current && wrapper.current.contains(target);
+          const insidePopover = popoverRef.current && popoverRef.current.contains(target);
           if (!insideTrigger && !insidePopover) setOpen(false);
         }
-        function onKeyDown(event) {
+        function onKeyDown(event: KeyboardEvent): void {
           if (event.key !== 'Escape') return;
           clearTimers();
           skipFocusOpen.current = true;
@@ -477,28 +588,29 @@ window.__ModuleLoader__.load({
           document.removeEventListener('pointerdown', onPointerDown, true);
           document.removeEventListener('keydown', onKeyDown, true);
         };
-      }, [open]);
+      }, [open, clearTimers]);
 
-      function scheduleOpen() {
+      function scheduleOpen(): void {
         clearTimers();
         if (!open) openTimer.current = setTimeout(() => { setNow(Date.now()); setOpen(true); }, 120);
       }
-      function scheduleClose() {
+      function scheduleClose(): void {
         clearTimers();
         if (open) closeTimer.current = setTimeout(() => setOpen(false), 180);
       }
-      function cancelClose() {
+      function cancelClose(): void {
         if (closeTimer.current !== null) { clearTimeout(closeTimer.current); closeTimer.current = null; }
       }
-      function openNow() {
+      function openNow(): void {
         clearTimers();
         setNow(Date.now());
         setOpen(true);
       }
-      function onBlur(event) {
-        if (!event.relatedTarget && popoverRef.current && popoverRef.current.contains(event.target)) return;
-        const insideTrigger = wrapper.current && event.relatedTarget && wrapper.current.contains(event.relatedTarget);
-        const insidePopover = popoverRef.current && event.relatedTarget && popoverRef.current.contains(event.relatedTarget);
+      function onBlur(event: ReactFocusEvent<HTMLSpanElement>): void {
+        const next = event.relatedTarget as Node | null;
+        if (!next && popoverRef.current && popoverRef.current.contains(event.target)) return;
+        const insideTrigger = wrapper.current && next && wrapper.current.contains(next);
+        const insidePopover = popoverRef.current && next && popoverRef.current.contains(next);
         if (!insideTrigger && !insidePopover) {
           clearTimers();
           setOpen(false);
@@ -506,8 +618,8 @@ window.__ModuleLoader__.load({
       }
 
       const view = buildView(state, now);
-      let label;
-      let variant;
+      let label: string;
+      let variant: string;
       if (view.mode === 'data') {
         variant = view.stale ? 'stale' : 'data';
         label = view.pending ? '百炼月额度，正在刷新' : `百炼月额度，本月已使用 ${formatPercent(view.percent)}%，打开查看详情`;
@@ -529,7 +641,7 @@ window.__ModuleLoader__.load({
       return h('span', {
         className: 'bm-slot', ref: wrapper, onMouseEnter: scheduleOpen, onMouseLeave: scheduleClose,
         onFocus: () => { if (skipFocusOpen.current) return; openNow(); }, onBlur,
-        onKeyDown: (event) => { if (event.key === 'ArrowUp' && !open) { event.preventDefault(); openNow(); } },
+        onKeyDown: (event: ReactKeyboardEvent<HTMLSpanElement>) => { if (event.key === 'ArrowUp' && !open) { event.preventDefault(); openNow(); } },
       },
       h('button', {
         ref: trigger, type: 'button', className: `bm-badge bm-badge--${variant}` + (open ? ' bm-badge--open' : ''),
@@ -678,10 +790,10 @@ window.__ModuleLoader__.load({
 
     return {
       inject: ['slots', 'remote'],
-      apply(ctx) {
+      apply(ctx: MeterContext) {
         ctxRef = ctx;
         mountReady = Promise.resolve().then(() => ctx.remote.$mount(REMOTE));
-        const slots = ctx.get('slots');
+        const slots = ctx.get('slots') as SlotRegistry | undefined;
         if (slots === undefined) return;
         ctx.effect(() => {
           if (typeof document === 'undefined') return () => {};

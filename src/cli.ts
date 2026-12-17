@@ -1,17 +1,26 @@
-// 通过本机 bailian-cli 查询月额度。认证与续期交给 CLI，插件不再保存令牌或直连控制台网关。
+// 通过本机 bailian-cli 查询月额度。认证与续期交给 CLI，插件只解析归一化后的月用量。
 import { execFile } from "node:child_process";
 import { DEFAULT_TIMEOUT_MS } from "./config.js";
 import { isLoginRequired, parseCliError, parseUsageOutput } from "./normalize.js";
+import type { UsageQueryResult } from "./protocol.js";
 
 const CLI_COMMAND = "bl";
-const CLI_ARGS = ["usage", "token-plan", "--output", "json", "--quiet"];
+const CLI_ARGS = ["usage", "token-plan", "--output", "json", "--quiet"] as const;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 
-function runCli(timeoutMs) {
+interface CliRun {
+  exitCode: number | null;
+  timedOut: boolean;
+  spawnError: string | null;
+  stdout: string;
+  stderr: string;
+}
+
+function runCli(timeoutMs: number): Promise<CliRun> {
   const windows = process.platform === "win32";
-  const env = { ...process.env };
+  const env: NodeJS.ProcessEnv = { ...process.env };
   let file = CLI_COMMAND;
-  let args = CLI_ARGS;
+  let args: string[] = [...CLI_ARGS];
   if (windows) {
     // CLI 会启动 Windows PowerShell 5.1 校验 OAuth 文件 ACL；继承自 Node 的 PowerShell 7 模块路径会让它加载失败。
     const systemRoot = env.SystemRoot || env.windir || "C:\\Windows";
@@ -42,7 +51,7 @@ function runCli(timeoutMs) {
   });
 }
 
-function failure(error, detail = null) {
+function failure(error: string, detail: string | null = null): UsageQueryResult {
   return { usage: null, error, detail };
 }
 
@@ -50,7 +59,7 @@ function failure(error, detail = null) {
  * 查询一次 Token Plan 月额度。
  * 登录态过期时 CLI 以退出码 3 提示重新执行，下一次调用会尝试自动续期，所以这里最多重试一次。
  */
-export async function queryTokenPlanUsage(options = {}) {
+export async function queryTokenPlanUsage(options: { timeoutMs?: number } = {}): Promise<UsageQueryResult> {
   const timeoutMs =
     typeof options.timeoutMs === "number" && Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
       ? options.timeoutMs
@@ -58,9 +67,7 @@ export async function queryTokenPlanUsage(options = {}) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const run = await runCli(timeoutMs);
     if (run.timedOut) return failure("cli-timeout", `bl 超过 ${Math.ceil(timeoutMs / 1000)} 秒未返回`);
-    if (run.spawnError !== null) {
-      return failure("cli-not-found", `无法启动 ${CLI_COMMAND}（${run.spawnError}）`);
-    }
+    if (run.spawnError !== null) return failure("cli-not-found", `无法启动 ${CLI_COMMAND}（${run.spawnError}）`);
     if (run.exitCode === 0) {
       const parsed = parseUsageOutput(run.stdout);
       if (!parsed.ok) return failure(parsed.error);
