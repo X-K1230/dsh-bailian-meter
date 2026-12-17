@@ -3,8 +3,9 @@ window.__ModuleLoader__.load({
   id: '@x-k1230/dsh-bailian-meter',
   factory(require) {
     const React = require('react');
+    const { createPortal } = require('react-dom');
     const h = React.createElement;
-    const { useState, useEffect, useRef, useCallback } = React;
+    const { useState, useEffect, useLayoutEffect, useRef, useCallback } = React;
 
     const PACKAGE = '@x-k1230/dsh-bailian-meter';
     const POLL_MS = 600000;
@@ -61,6 +62,44 @@ window.__ModuleLoader__.load({
 
     function pad2(value) {
       return String(value).padStart(2, '0');
+    }
+
+    // 卡片通过 portal 挂到 body，按视口坐标定位，不再受输入区 stacking context 限制。
+    function popoverGeometry(triggerRect, viewport, naturalHeight) {
+      const GAP = 12;
+      const EDGE = 12;
+      const SIDE_EDGE = 16;
+      const width = Math.min(356, Math.max(0, viewport.width - SIDE_EDGE * 2));
+      const left = Math.max(SIDE_EDGE, Math.min(triggerRect.left, Math.max(SIDE_EDGE, viewport.width - width - SIDE_EDGE)));
+      const above = Math.max(0, triggerRect.top - GAP - EDGE);
+      const below = Math.max(0, viewport.height - triggerRect.bottom - GAP - EDGE);
+      const viewportHeight = Math.max(0, viewport.height - EDGE * 2);
+      let placement = 'top';
+      let top = Math.max(EDGE, triggerRect.top - GAP - naturalHeight);
+      let maxHeight = viewportHeight;
+
+      if (naturalHeight > above) {
+        if (naturalHeight <= below) {
+          placement = 'bottom';
+          top = triggerRect.bottom + GAP;
+        } else if (above >= below && above >= 120) {
+          maxHeight = above;
+          top = EDGE;
+        } else if (below > above && below >= 120) {
+          placement = 'bottom';
+          maxHeight = below;
+          top = triggerRect.bottom + GAP;
+        } else {
+          const visible = Math.min(naturalHeight, viewportHeight);
+          top = EDGE + Math.max(0, (viewportHeight - visible) / 2);
+        }
+      }
+
+      const originX = Math.max(0, Math.min(width, triggerRect.left + triggerRect.width / 2 - left));
+      return {
+        left: Math.round(left), top: Math.round(top), maxHeight: Math.floor(maxHeight),
+        originX: Math.round(originX), placement, width,
+      };
     }
 
     function formatAbsoluteDate(timestamp) {
@@ -314,14 +353,21 @@ window.__ModuleLoader__.load({
             view.pending ? '正在重试…' : '重新读取')));
     }
 
-    function MeterCard({ view, onRefresh, uid }) {
+    function MeterCard({ view, onRefresh, uid, popoverRef, position, onMouseEnter, onMouseLeave }) {
       const headingId = `bm-title-${uid}`;
       let badge = '已同步';
       let statusMode = 'live';
       if (view.pending) { badge = '正在刷新'; statusMode = 'loading'; }
       else if (view.stale) { badge = '上次结果'; statusMode = 'stale'; }
 
+      const style = position
+        ? {
+            left: `${position.left}px`, top: `${position.top}px`, maxHeight: `${position.maxHeight}px`,
+            transformOrigin: `${position.originX}px ${position.placement === 'top' ? '100%' : '0%'}`,
+          }
+        : { left: '0px', top: '0px', visibility: 'hidden' };
       return h('div', {
+        ref: popoverRef, style, onMouseEnter, onMouseLeave,
         className: 'bm-popover', id: `bm-card-${uid}`, role: 'dialog',
         'aria-modal': 'false', 'aria-labelledby': headingId, 'aria-busy': view.mode === 'loading' || view.pending ? 'true' : 'false',
       }, h('div', { className: 'bm-card' },
@@ -369,8 +415,11 @@ window.__ModuleLoader__.load({
       const [open, setOpen] = useState(false);
       const [uid] = useState(() => ++instanceSeed);
       const [now, setNow] = useState(() => Date.now());
+      const [position, setPosition] = useState(null);
       const wrapper = useRef(null);
       const trigger = useRef(null);
+      const popoverRef = useRef(null);
+      const skipFocusOpen = useRef(false);
       const openTimer = useRef(null);
       const closeTimer = useRef(null);
 
@@ -380,16 +429,47 @@ window.__ModuleLoader__.load({
       }, []);
       useEffect(() => clearTimers, [clearTimers]);
 
+      useLayoutEffect(() => {
+        if (!open) return undefined;
+        function updatePosition() {
+          const triggerRect = trigger.current && trigger.current.getBoundingClientRect();
+          const popover = popoverRef.current;
+          if (!triggerRect || !popover) return;
+          const next = popoverGeometry(triggerRect, { width: window.innerWidth, height: window.innerHeight }, popover.scrollHeight);
+          setPosition(previous => previous
+            && previous.left === next.left && previous.top === next.top && previous.maxHeight === next.maxHeight
+            && previous.originX === next.originX && previous.placement === next.placement && previous.width === next.width
+            ? previous : next);
+        }
+        updatePosition();
+        window.addEventListener('resize', updatePosition);
+        window.addEventListener('scroll', updatePosition, true);
+        if (window.visualViewport) window.visualViewport.addEventListener('resize', updatePosition);
+        const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(updatePosition) : null;
+        if (observer && popoverRef.current) observer.observe(popoverRef.current);
+        return () => {
+          window.removeEventListener('resize', updatePosition);
+          window.removeEventListener('scroll', updatePosition, true);
+          if (window.visualViewport) window.visualViewport.removeEventListener('resize', updatePosition);
+          if (observer) observer.disconnect();
+        };
+      }, [open]);
+
       useEffect(() => {
         if (!open) return undefined;
         setNow(Date.now());
         function onPointerDown(event) {
-          if (wrapper.current && !wrapper.current.contains(event.target)) setOpen(false);
+          const insideTrigger = wrapper.current && wrapper.current.contains(event.target);
+          const insidePopover = popoverRef.current && popoverRef.current.contains(event.target);
+          if (!insideTrigger && !insidePopover) setOpen(false);
         }
         function onKeyDown(event) {
           if (event.key !== 'Escape') return;
+          clearTimers();
+          skipFocusOpen.current = true;
           setOpen(false);
           if (trigger.current) trigger.current.focus();
+          skipFocusOpen.current = false;
         }
         document.addEventListener('pointerdown', onPointerDown, true);
         document.addEventListener('keydown', onKeyDown, true);
@@ -416,7 +496,9 @@ window.__ModuleLoader__.load({
         setOpen(true);
       }
       function onBlur(event) {
-        if (!wrapper.current || !event.relatedTarget || !wrapper.current.contains(event.relatedTarget)) {
+        const insideTrigger = wrapper.current && event.relatedTarget && wrapper.current.contains(event.relatedTarget);
+        const insidePopover = popoverRef.current && event.relatedTarget && popoverRef.current.contains(event.relatedTarget);
+        if (!insideTrigger && !insidePopover) {
           clearTimers();
           setOpen(false);
         }
@@ -436,9 +518,17 @@ window.__ModuleLoader__.load({
         label = '百炼月额度暂不可用，打开查看详情';
       }
 
+      const card = open && typeof document !== 'undefined'
+        ? createPortal(h(MeterCard, {
+            view, onRefresh: refresh, uid, popoverRef, position,
+            onMouseEnter: cancelClose, onMouseLeave: scheduleClose,
+          }), document.body)
+        : null;
+
       return h('span', {
         className: 'bm-slot', ref: wrapper, onMouseEnter: scheduleOpen, onMouseLeave: scheduleClose,
-        onFocus: openNow, onBlur, onKeyDown: (event) => { if (event.key === 'ArrowUp' && !open) { event.preventDefault(); openNow(); } },
+        onFocus: () => { if (skipFocusOpen.current) return; openNow(); }, onBlur,
+        onKeyDown: (event) => { if (event.key === 'ArrowUp' && !open) { event.preventDefault(); openNow(); } },
       },
       h('button', {
         ref: trigger, type: 'button', className: `bm-badge bm-badge--${variant}` + (open ? ' bm-badge--open' : ''),
@@ -454,11 +544,11 @@ window.__ModuleLoader__.load({
         : h(React.Fragment, null,
           h(UsageRing, { percent: null, mode: view.mode }),
           h('span', { className: 'bm-badge__caption' }, view.mode === 'loading' ? '读取额度' : '额度离线'))),
-      open ? h(MeterCard, { view, onRefresh: refresh, uid }) : null);
+      card);
     }
 
     const CSS = `
-.bm-slot {
+.bm-slot, .bm-popover {
   --bm-ink: #382d26;
   --bm-ink-soft: #716257;
   --bm-ink-muted: #8a796c;
@@ -467,6 +557,8 @@ window.__ModuleLoader__.load({
   --bm-paper: #fbf8f3;
   --bm-paper-edge: #eadfd4;
   --bm-track: #eadfd4;
+}
+.bm-slot {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -476,9 +568,9 @@ window.__ModuleLoader__.load({
   text-align: left;
   isolation: isolate;
 }
-.bm-slot *, .bm-slot *::before, .bm-slot *::after { box-sizing: border-box; }
-.bm-slot button { font-family: inherit; -webkit-appearance: none; appearance: none; cursor: pointer; }
-.bm-slot button:disabled { cursor: default; }
+.bm-slot *, .bm-slot *::before, .bm-slot *::after, .bm-popover *, .bm-popover *::before, .bm-popover *::after { box-sizing: border-box; }
+.bm-slot button, .bm-popover button { font-family: inherit; -webkit-appearance: none; appearance: none; cursor: pointer; }
+.bm-slot button:disabled, .bm-popover button:disabled { cursor: default; }
 .bm-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .bm-badge {
   display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 3px 11px 3px 5px;
@@ -501,12 +593,12 @@ window.__ModuleLoader__.load({
 .bm-ring__spin { transform-origin: 12px 12px; animation: bm-spin 1.45s linear infinite; }
 .bm-ring-fallback { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: #ede1d5; color: #9c624a; font: 600 12px/1 Georgia, serif; }
 .bm-popover {
-  position: absolute; left: 0; bottom: calc(100% + 12px); z-index: 2147483000; width: 356px; max-width: calc(100vw - 32px);
-  transform-origin: 20px calc(100% + 12px); animation: bm-pop-in 210ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  position: fixed; left: 0; top: 0; z-index: 2147483647; width: 356px; max-width: calc(100vw - 32px); max-height: calc(100vh - 24px);
+  transform-origin: 20px 100%; animation: bm-pop-in 210ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
   color: var(--bm-ink); font-family: "Avenir Next", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
 }
 .bm-card {
-  position: relative; overflow: hidden; padding: 22px 22px 16px;
+  position: relative; overflow-x: hidden; overflow-y: auto; max-height: inherit; overscroll-behavior: contain; padding: 22px 22px 16px;
   background: radial-gradient(120% 75% at 100% 0%, rgba(232, 157, 121, 0.17) 0%, rgba(232, 157, 121, 0) 52%), linear-gradient(165deg, #fdfbf7 0%, var(--bm-paper) 46%, #f7f1e9 100%);
   border: 1px solid rgba(135, 103, 81, 0.23); border-radius: 22px;
   box-shadow: 0 28px 64px -24px rgba(67, 45, 31, 0.45), 0 12px 24px -16px rgba(78, 48, 30, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.88);

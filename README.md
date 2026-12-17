@@ -54,7 +54,7 @@ bl usage token-plan --output json --quiet
 在 DSH 的插件管理中通过 Git URL 安装本仓库，例如：
 
 ```text
-github:X-K1230/dsh-bailian-meter#v0.1.0
+github:X-K1230/dsh-bailian-meter#v0.1.1
 ```
 
 或直接使用仓库的 HTTPS 地址。仅发布到 GitHub，没有发布到 npm；包名带个人 scope 是为了让来源清楚，不是要求从 npm 注册表安装。
@@ -120,7 +120,7 @@ node --check index.js
 node --check typert.host.js
 ```
 
-本仓库不捆绑 React 或运行时依赖；client 由 DSH 的 browser module loader 提供 `react`。Host 与客户端通过 `bailianMeter` 的 direct 调用交互，`typert.host.js` 与 `client.js` 的 strict `typeSymbol` 必须逐字一致。
+本仓库不捆绑 React 或运行时依赖；client 由 DSH 的 browser module loader 提供 `react` 与 `react-dom`。详情卡通过 portal 挂到页面顶层，按徽标位置在视口中定位，高于桌宠和输入区工具条；上方空间不足时自动改到下方，两侧都放不下时在卡片内部滚动。Host 与客户端通过 `bailianMeter` 的 direct 调用交互，`typert.host.js` 与 `client.js` 的 strict `typeSymbol` 必须逐字一致。
 
 | 文件 | 职责 |
 | --- | --- |
@@ -130,7 +130,7 @@ node --check typert.host.js
 | `cordis.patch.yml` / `package.json` | bundle 注册、DSH client 与引擎声明。 |
 | `locale/*.json` / `icon.svg` | 插件目录中的中英文描述与原创环星图标。 |
 
-验证范围：归一化与 Typert 契约有 Node 内置测试（9 项通过）；浏览器端用 React 18 的测试渲染器核对了首次读取、打开详情、刷新更新、失败保留旧值及多类错误态。新包还以 Git 依赖安装在运行中的 DSH `0.3.0-rc.3` 上，确认 `bailian-meter` 处于 enabled / active，真实胶囊从「读取额度」变为「本月已使用 22%」，键盘聚焦可展开详情卡，并在点击刷新后从 `22%` 更新为 `22.2%`。实际窗口截图工具受窗口大小变化影响没有取得可用像素截图；README 顶部明确标注为独立外观预览，不冒充真实桌面截图。
+验证范围：归一化与 Typert 契约有 Node 内置测试（9 项通过）；浏览器端用 React 18 的测试渲染器核对了首次读取、打开详情、刷新更新、失败保留旧值及多类错误态。新包还以 Git 依赖安装在运行中的 DSH `0.3.0-rc.3` 上，确认 `bailian-meter` 处于 enabled / active，真实胶囊从「读取额度」变为「本月已使用 22%」，键盘聚焦可展开详情卡，并在点击刷新后从 `22%` 更新为 `22.2%`。实际窗口截图工具受窗口大小变化影响没有取得可用像素截图；README 顶部明确标注为独立外观预览，不冒充真实桌面截图。`v0.1.1` 修复了卡片被桌宠与输入区工具条遮挡的问题：在独立 Chromium 中渲染真实组件，用更高层级的浮层覆盖卡片区域，确认重置时间和刷新按钮仍可命中；刷新后卡片保持打开，按 `Esc` 关闭并把焦点交回徽标。
 
 ## 设计来源与许可
 
