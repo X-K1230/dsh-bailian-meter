@@ -496,6 +496,7 @@ window.__ModuleLoader__.load({
         setOpen(true);
       }
       function onBlur(event) {
+        if (!event.relatedTarget && popoverRef.current && popoverRef.current.contains(event.target)) return;
         const insideTrigger = wrapper.current && event.relatedTarget && wrapper.current.contains(event.relatedTarget);
         const insidePopover = popoverRef.current && event.relatedTarget && popoverRef.current.contains(event.relatedTarget);
         if (!insideTrigger && !insidePopover) {

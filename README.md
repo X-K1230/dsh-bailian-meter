@@ -54,7 +54,7 @@ bl usage token-plan --output json --quiet
 在 DSH 的插件管理中通过 Git URL 安装本仓库，例如：
 
 ```text
-github:X-K1230/dsh-bailian-meter#v0.1.1
+github:X-K1230/dsh-bailian-meter#v0.1.2
 ```
 
 或直接使用仓库的 HTTPS 地址。仅发布到 GitHub，没有发布到 npm；包名带个人 scope 是为了让来源清楚，不是要求从 npm 注册表安装。
