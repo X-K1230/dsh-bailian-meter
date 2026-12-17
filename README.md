@@ -1,12 +1,12 @@
 # dsh-bailian-meter
 
-把阿里云百炼 **Token Plan 月额度** 放进 DeepSeek Harness 的输入框下方。新版本把原来的细进度条重绘为一枚克制的奶油纸色胶囊和一张暖调月额度卡：灵感来自 Claude 的设计语言，但这是一个独立、非官方的第三方插件，与 Anthropic 或阿里云没有隶属或背书关系。
+把阿里云百炼 **Token Plan 月额度** 放进 DeepSeek Harness 的输入框下方。本插件用一枚克制的奶油纸色胶囊和一张暖调月额度卡展示额度：视觉上借鉴了 Claude 的设计语言，软件上则受 [`skyrocks/dsh-bailian-quota`](https://github.com/skyrocks/dsh-bailian-quota) 启发。这是一个个人维护的独立第三方项目，与 Anthropic、阿里云或原项目作者没有隶属、合作或背书关系。
 
 ![百炼月额度组件外观预览：暖纸色卡片显示已使用22.2%、剩余77.8%，下方是陶土橙用量环的月额度胶囊](./docs/preview.png)
 
 > 上图是用本仓库真实的 `client.js` 与样式在独立暖色画布上渲染的**外观预览**，使用示例数据，不是 DSH 桌面截图。实际插件在 DSH 中的挂载、读取和刷新另有验证，见「开发与验证」。
 
-旧包 `@skyrocks/dsh-bailian-quota` 已由本仓库的独立新包 `@x-k1230/dsh-bailian-meter` 接替。两者使用不同的包名、插件 id 与样式作用域，**不要同时启用**。
+> **来源说明：** `@skyrocks/dsh-bailian-quota` 是 [`skyrocks`](https://github.com/skyrocks) 的原项目，也是本插件的灵感来源。我没有联系过原作者，也没有取得其审核或背书；改用本机 `bailian-cli` 查询只是个人选择，因为不必每天重新登录，对我来说更方便。本仓库的 `@x-k1230/dsh-bailian-meter` 是独立的个人改写，不是原项目的官方接替版本。两者使用不同的包名、插件 id 与样式作用域，**不要同时启用**。
 
 ## 一眼看懂的设计
 
@@ -61,7 +61,7 @@ github:X-K1230/dsh-bailian-meter#v0.1.2
 
 ### 从旧插件迁移
 
-1. **先卸载或停用旧插件** `@skyrocks/dsh-bailian-quota`。它的旧 dock id 是 `bailian-quota`，会与新组件争抢同一位置。
+1. 如果你原来安装了 `@skyrocks/dsh-bailian-quota`，请**先卸载或停用这份原插件**，不要让它与独立改写版同时启用。它的 dock id 是 `bailian-quota`，会与新组件争抢同一位置。
 2. 安装并启用 `@x-k1230/dsh-bailian-meter`。它的 bundle 配置 id 是 `bailian-meter`。
 3. 重启 DSH 或重新打开会话，让新的客户端 bundle 生效。旧插件保存在 DSH 里的直接查询令牌不再被读取，也不需为迁移重新填写。
 4. 输入框下方应出现奶油纸色胶囊；若没有，先确认当前供应商是 Token Plan 端点，再查看 DSH 插件状态或日志。
@@ -134,6 +134,6 @@ node --check typert.host.js
 
 ## 设计来源与许可
 
-- 查询与归一化基础来自旧的百炼额度插件及其上游贡献者；新的包名、Host 服务名、typert 类型、客户端展示层、CSS、图标、文档与设计重构由 [X-K1230](https://github.com/X-K1230) 完成。
+- 感谢 [skyrocks](https://github.com/skyrocks) 的 [`dsh-bailian-quota`](https://github.com/skyrocks/dsh-bailian-quota) 带来的灵感与既有实现基础，也感谢其上游贡献者。本仓库是个人维护的独立改写，未与原作者沟通，不代表原项目作者认可本项目；查询方式改为本机 CLI 只是个人使用上的取舍。新的包名、Host 服务名、typert 类型、客户端展示层、CSS、图标、文档与设计重构由 [X-K1230](https://github.com/X-K1230) 完成。
 - 本项目使用 [MIT License](./LICENSE)，并保留原贡献者版权声明。
 - Claude 是 Anthropic 的产品名。本项目只是受其公开界面气质启发的非官方同人设计，不使用 Anthropic 的商标、Logo、字体文件或私有代码；实际使用的是系统回退字体。
