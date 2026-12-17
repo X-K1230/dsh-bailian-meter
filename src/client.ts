@@ -258,7 +258,7 @@ moduleLoader.load({
         return { title: '需要连接百炼账号', message: '本机百炼 CLI 的登录已过期或尚未完成，请在终端重新登录后重试。' };
       }
       if (code === 'cli-not-found' || /enoent|not recognized|command not found|no such file|spawn .*enotfound|找不到.{0,12}(命令|程序)|不是内部或外部命令/i.test(`${code} ${text}`)) {
-        return { title: '没有找到百炼 CLI', message: '请安装 bailian-cli 并确认 bl 命令可在本机终端运行，然后重新读取。' };
+        return { title: '请先安装并登录百炼 CLI', message: '本机找不到 bl 命令。请先安装百炼 CLI（例如运行 npm install -g bailian-cli），再用 bl auth login --oauth 登录；确认 bl --version 正常后重新读取。' };
       }
       if (code === 'cli-timeout' || /timeout|timed out|etimedout|超时/i.test(`${code} ${text}`)) {
         return { title: '百炼响应有点慢', message: '本次查询超过了等待时间，可能已经自动续期登录。稍等片刻再试一次。' };

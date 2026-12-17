@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Bailian monthly meter",
-    "description": "A Claude-inspired Bailian Token Plan meter in warm paper tones and terracotta. Its compact composer-dock pill shows a monthly usage ring; hover or focus for a card with usage, remaining allowance, reset time, and update time, then click to refresh. Data comes from the local bailian-cli and appears only for sessions using a Token Plan endpoint."
+    "description": "A Claude-inspired Bailian Token Plan meter in warm paper tones and terracotta. Install and sign in to the local Bailian CLI (bailian-cli) first. Its compact composer-dock pill shows a monthly usage ring; hover or focus for a card with usage, remaining allowance, reset time, and update time, then click to refresh. Appears only for sessions using a Token Plan endpoint."
   }
 }

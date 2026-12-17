@@ -1,12 +1,12 @@
 # dsh-bailian-meter
 
-把阿里云百炼 **Token Plan 月额度** 放进 DeepSeek Harness 的输入框下方。本插件用一枚克制的奶油纸色胶囊和一张暖调月额度卡展示额度：视觉上借鉴了 Claude 的设计语言，软件上则受 [`skyrocks/dsh-bailian-quota`](https://github.com/skyrocks/dsh-bailian-quota) 启发。这是一个个人维护的独立第三方项目，与 Anthropic、阿里云没有关联。
+把阿里云百炼 **Token Plan 月额度** 放进 DeepSeek Harness 的输入框下方。本插件用一枚克制的奶油纸色胶囊和一张暖调月额度卡展示额度，视觉上借鉴了 Claude 的设计语言。这是一个个人维护的独立第三方项目，与 Anthropic、阿里云没有关联。
+
+> **使用前请先安装并登录百炼 CLI。** 本插件不包含 CLI，额度由本机 `bailian-cli` 读取。还没安装的话，请先完成下方「安装并登录百炼 CLI」，再安装本插件。
 
 ![百炼月额度组件外观预览：暖纸色卡片显示已使用22.2%、剩余77.8%，下方是陶土橙用量环的月额度胶囊](./docs/preview.png)
 
 > 上图是用本仓库真实的 `src/client.ts`（编译为 `client.js`）与样式在独立暖色画布上渲染的**外观预览**，使用示例数据，不是 DSH 桌面截图。实际插件在 DSH 中的挂载、读取和刷新另有验证，见「开发与验证」。
-
-> **来源说明：** [`@skyrocks/dsh-bailian-quota`](https://github.com/skyrocks/dsh-bailian-quota) 是 [skyrocks](https://github.com/skyrocks) 的原项目，也是本插件的灵感来源。我用着本机 `bailian-cli` 查询觉得更方便，不用每天重新登录，就沿着这个想法做成了自己的独立版本 `@x-k1230/dsh-bailian-meter`。两者使用不同的包名、插件 id 与样式作用域，**不要同时启用**。
 
 ## 一眼看懂的设计
 
@@ -37,34 +37,52 @@
 | --- | --- |
 | DeepSeek Harness | `^0.3.0-rc.3`（`package.json` 的 `engines.dsh`；在当前 `0.3.0-rc.3` 上开发与验证）。 |
 | Node.js | `>=18`。 |
-| 百炼 CLI | 本机 `PATH` 中可运行 `bl`，已登录并开通 Token Plan。当前实现按 `bailian-cli` 2.24.0 的 `bl usage token-plan --output json --quiet` 输出解析。 |
+| 百炼 CLI | **必须安装并登录。** 本机 `PATH` 中可运行 `bl`，账号已开通 Token Plan。当前实现按 `bailian-cli` 2.24.0 的 `bl usage token-plan --output json --quiet` 输出解析，安装方法见下。 |
 | 账号与端点 | 当前 DSH 会话连接的是百炼 Token Plan 商业套餐端点。其它供应商或不带套餐的账号不会显示该组件。 |
 
-先在普通终端验证查询可用（这一步不会把任何凭据交给插件）：
+## 安装
+
+### 1. 安装并登录百炼 CLI
+
+本插件只负责展示，**不会替你安装 `bailian-cli`**。首次使用请先在普通终端安装 CLI，下面两种方式任选一种。
+
+Windows PowerShell 可运行百炼官方安装脚本：
 
 ```powershell
+irm https://bailian.aliyun.com/cli/install.ps1 | iex
+```
+
+也可以使用已安装的 Node.js / npm 全局安装：
+
+```powershell
+npm install -g bailian-cli
+```
+
+安装完成后重新打开终端，登录百炼账号并确认查询可用：
+
+```powershell
+bl auth login --oauth
 bl --version
 bl usage token-plan --output json --quiet
 ```
 
-若过期，CLI 可能用退出码 `3` 提示先续期，下一次调用会自动续期；插件最多重试一次。若仍失败，请在终端重新登录百炼 CLI 后再点刷新。
+其它平台、最新安装方式和登录选项见[百炼 CLI 官方安装文档](https://bailian.aliyun.com/cli/install.md)。确认 `bl` 可运行后再继续安装插件。
 
-## 安装
+若登录过期，CLI 可能用退出码 `3` 提示先续期，下一次调用会自动续期；插件最多重试一次。若仍失败，请在终端重新登录百炼 CLI 后再点刷新。登录、续期和凭据存储均由 CLI 自己处理，不会把凭据交给插件。
+
+### 2. 安装本插件
 
 在 DSH 的插件管理中通过 Git URL 安装本仓库，例如：
 
 ```text
-github:X-K1230/dsh-bailian-meter#v0.2.1
+github:X-K1230/dsh-bailian-meter#v0.2.2
 ```
 
 或直接使用仓库的 HTTPS 地址。仅发布到 GitHub，没有发布到 npm；包名带个人 scope 是为了让来源清楚，不是要求从 npm 注册表安装。
 
-### 从旧插件迁移
+### 3. 确认组件出现
 
-1. 如果你原来安装了 `@skyrocks/dsh-bailian-quota`，请**先卸载或停用这份原插件**，不要让它与独立改写版同时启用。它的 dock id 是 `bailian-quota`，会与新组件争抢同一位置。
-2. 安装并启用 `@x-k1230/dsh-bailian-meter`。它的 bundle 配置 id 是 `bailian-meter`。
-3. 重启 DSH 或重新打开会话，让新的客户端 bundle 生效。旧插件保存在 DSH 里的直接查询令牌不再被读取，也不需为迁移重新填写。
-4. 输入框下方应出现奶油纸色胶囊；若没有，先确认当前供应商是 Token Plan 端点，再查看 DSH 插件状态或日志。
+安装并启用后，重启 DSH 或重新打开会话，让客户端 bundle 生效。输入框下方应出现奶油纸色胶囊；若没有，先确认当前供应商是 Token Plan 端点、终端里的 `bl usage token-plan --output json --quiet` 是否正常，再查看 DSH 插件状态或日志。
 
 组件按插件生命周期注入样式与 dock 项，停用或热重载后会移除自己的 `<style>` 与挂载点，不会留下全局 CSS 污染。
 
@@ -118,7 +136,7 @@ npm ci
 npm run check
 ```
 
-实现语言是 TypeScript。`npm run check` 先对 Host、浏览器端和测试三套配置做严格类型检查，再编译测试并运行 Node 内置测试；`npm run build` 将源码编译到包根目录。这里必须保留 `index.js`、`typert.host.js` 与 `client.js` 的根目录布局：DSH 会直接解析根入口，不遵循迁移期间试验过的 `dist/` 重定向。仓库保留编译产物，这样 DSH 直接从 GitHub 安装时不需要在用户机器上安装 TypeScript 或执行构建。运行时依赖仍由 DSH 和本机环境提供。
+实现语言是 TypeScript。`npm run check` 先对 Host、浏览器端和测试三套配置做严格类型检查，再编译测试并运行 Node 内置测试；`npm run build` 将源码编译到包根目录。这里必须保留 `index.js`、`typert.host.js` 与 `client.js` 的根目录布局：DSH 会直接解析根入口，不遵循 `dist/` 重定向。仓库保留编译产物，这样 DSH 直接从 GitHub 安装时不需要在用户机器上安装 TypeScript 或执行构建。运行时依赖仍由 DSH 和本机环境提供。
 
 本仓库不捆绑 React 或运行时依赖；客户端由 DSH 的 browser module loader 提供 `react` 与 `react-dom`。详情卡通过 portal 挂到页面顶层，按徽标位置在视口中定位，高于桌宠和输入区工具条；上方空间不足时自动改到下方，两侧都放不下时在卡片内部滚动。Host 与客户端通过 `bailianMeter` 的 direct 调用交互，`typert.host.js` 与 `client.js` 的 strict `typeSymbol` 必须逐字一致。
 
@@ -133,8 +151,8 @@ npm run check
 
 验证范围（`v0.2.1`）：`npm run check` 通过三套严格类型检查和 11 项 Node 测试，覆盖数值归一化、Typert 契约、浏览器产物不生成 ESM 标记，以及根目录包入口全部存在。另在 Chromium 中加载编译后的 `client.js` 与 React 18：模块注册和 `conversation.composer.dock` 挂载正常；示例额度从 `22.2%` 渲染为胶囊和详情卡，点击刷新只发起一次远程调用并更新到 `22.4%`，详情卡保持打开，卸载后样式已清理，页面没有未捕获异常。`v0.2.1` 也以 Git 标签安装到运行中的 DSH `0.3.0-rc.3`，确认 `bailian-meter` 为 enabled / active，真实徽标读出「本月已使用 24.1%」；展开后能读取重置时间、数据更新时间和刷新按钮，点击刷新从「正在刷新」回到「已同步」，卡片保持打开，且安装目录的根入口与本地编译产物逐字节一致。此前 `v0.1.x` 已在同一版本 DSH 上验证胶囊读取、键盘展开、刷新及失败状态；`v0.1.1` 修复桌宠和输入区工具条遮挡，`v0.1.2` 补充刷新禁用时的失焦保护。README 顶部使用的是真实组件与样式的独立外观预览，示例数据不是桌面截图。
 
-## 设计来源与许可
+## 鸣谢与许可
 
-- 感谢 [skyrocks](https://github.com/skyrocks) 的 [`dsh-bailian-quota`](https://github.com/skyrocks/dsh-bailian-quota) 带来的灵感与既有实现基础，也感谢其上游贡献者。本仓库是个人维护的独立改写，查询方式改为本机 CLI 是因为日常使用更方便，不用每天重新登录。新的包名、Host 服务名、typert 类型、客户端展示层、CSS、图标、文档与设计重构由 [X-K1230](https://github.com/X-K1230) 完成。
-- 本项目使用 [MIT License](./LICENSE)，并保留原贡献者版权声明。
+- 感谢原作者 [skyrocks](https://github.com/skyrocks) 的开源工作与灵感。
+- 本项目由 [X-K1230](https://github.com/X-K1230) 维护，使用 [MIT License](./LICENSE)，并保留许可证中的原版权声明。
 - Claude 是 Anthropic 的产品名。本项目只是受其公开界面气质启发的非官方同人设计，不使用 Anthropic 的商标、Logo、字体文件或私有代码；实际使用的是系统回退字体。

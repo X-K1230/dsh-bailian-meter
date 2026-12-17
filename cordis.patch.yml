@@ -1,5 +1,5 @@
-# @x-k1230/dsh-bailian-meter：独立于旧额度插件的 bundle。
-# 请勿与 @skyrocks/dsh-bailian-quota 同时启用，两者都会占用输入框下方的额度展示位置。
+# @x-k1230/dsh-bailian-meter：通过本机百炼 CLI 读取并在输入框下方展示月额度。
+# 使用前请先安装并登录 bailian-cli，确认终端可以运行 bl。
 - insert:
     - id: bailian-meter
       name: "@x-k1230/dsh-bailian-meter"
