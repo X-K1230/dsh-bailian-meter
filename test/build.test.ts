@@ -6,21 +6,22 @@ import { fileURLToPath } from "node:url";
 const root = (path: string) => fileURLToPath(new URL(`../../${path}`, import.meta.url));
 
 test("客户端产物保留 DSH 可执行脚本格式，不生成 ESM 模块标记", () => {
-  const code = readFileSync(root("dist/client.js"), "utf8");
+  const code = readFileSync(root("client.js"), "utf8");
   assert.match(code, /^const moduleLoader = window\.__ModuleLoader__;/);
   assert.match(code, /moduleLoader\.load\(\{[\s\S]*id: '@x-k1230\/dsh-bailian-meter'[\s\S]*\}\);\s*$/);
   assert.doesNotMatch(code, /^\s*(?:import|export)\b/m);
 });
 
-test("包入口全部指向已生成的编译产物", () => {
+test("包入口保留 DSH 要求的根目录布局，且全部指向已生成的编译产物", () => {
   const pkg = JSON.parse(readFileSync(root("package.json"), "utf8")) as {
     main: string;
     types: string;
     exports: Record<string, string | Record<string, string>>;
   };
   const targets = Object.values(pkg.exports).flatMap((entry) => (typeof entry === "string" ? [entry] : Object.values(entry)));
+  assert.deepEqual([pkg.main, pkg.exports["./client"], pkg.exports["./typert"]], ["./index.js", "./client.js", "./typert.host.js"]);
   for (const runtimeEntry of [pkg.main, pkg.exports["./client"], pkg.exports["./typert"]]) {
-    assert.ok(typeof runtimeEntry === "string" && runtimeEntry.startsWith("./dist/"), `运行入口应位于 dist：${runtimeEntry}`);
+    assert.ok(typeof runtimeEntry === "string" && existsSync(root(runtimeEntry)), `缺少 DSH 根目录入口：${runtimeEntry}`);
   }
   for (const target of [pkg.main, pkg.types, ...targets]) {
     if (target.includes("*")) continue;

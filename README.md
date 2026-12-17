@@ -4,7 +4,7 @@
 
 ![百炼月额度组件外观预览：暖纸色卡片显示已使用22.2%、剩余77.8%，下方是陶土橙用量环的月额度胶囊](./docs/preview.png)
 
-> 上图是用本仓库真实的 `src/client.ts`（编译为 `dist/client.js`）与样式在独立暖色画布上渲染的**外观预览**，使用示例数据，不是 DSH 桌面截图。实际插件在 DSH 中的挂载、读取和刷新另有验证，见「开发与验证」。
+> 上图是用本仓库真实的 `src/client.ts`（编译为 `client.js`）与样式在独立暖色画布上渲染的**外观预览**，使用示例数据，不是 DSH 桌面截图。实际插件在 DSH 中的挂载、读取和刷新另有验证，见「开发与验证」。
 
 > **来源说明：** [`@skyrocks/dsh-bailian-quota`](https://github.com/skyrocks/dsh-bailian-quota) 是 [skyrocks](https://github.com/skyrocks) 的原项目，也是本插件的灵感来源。我用着本机 `bailian-cli` 查询觉得更方便，不用每天重新登录，就沿着这个想法做成了自己的独立版本 `@x-k1230/dsh-bailian-meter`。两者使用不同的包名、插件 id 与样式作用域，**不要同时启用**。
 
@@ -54,7 +54,7 @@ bl usage token-plan --output json --quiet
 在 DSH 的插件管理中通过 Git URL 安装本仓库，例如：
 
 ```text
-github:X-K1230/dsh-bailian-meter#v0.2.0
+github:X-K1230/dsh-bailian-meter#v0.2.1
 ```
 
 或直接使用仓库的 HTTPS 地址。仅发布到 GitHub，没有发布到 npm；包名带个人 scope 是为了让来源清楚，不是要求从 npm 注册表安装。
@@ -87,7 +87,7 @@ DSH Host：BailianMeterGateway（缓存与去重）
    ↓ queryTokenPlanUsage
 本机 bailian-cli：bl usage token-plan --output json --quiet
    ↓ stdout 的 per1MonthPercentage / per1MonthResetTime
-src/normalize.ts（编译为 dist/normalize.js）：原始 0..1 比例 × 100 → usedPercent（0..100）
+src/normalize.ts（编译为 normalize.js）：原始 0..1 比例 × 100 → usedPercent（0..100）
 ```
 
 - 插件不直接访问百炼控制台、不读取 OAuth 文件。它只启动本机 CLI、读取 `stdout` 与退出码。
@@ -118,20 +118,20 @@ npm ci
 npm run check
 ```
 
-实现语言是 TypeScript。`npm run check` 先对 Host、浏览器端和测试三套配置做严格类型检查，再编译测试并运行 Node 内置测试；`npm run build` 将源码编译到 `dist/`。仓库保留编译产物，这样 DSH 直接从 GitHub 安装时不需要在用户机器上安装 TypeScript 或执行构建。运行时依赖仍由 DSH 和本机环境提供。
+实现语言是 TypeScript。`npm run check` 先对 Host、浏览器端和测试三套配置做严格类型检查，再编译测试并运行 Node 内置测试；`npm run build` 将源码编译到包根目录。这里必须保留 `index.js`、`typert.host.js` 与 `client.js` 的根目录布局：DSH 会直接解析根入口，不遵循迁移期间试验过的 `dist/` 重定向。仓库保留编译产物，这样 DSH 直接从 GitHub 安装时不需要在用户机器上安装 TypeScript 或执行构建。运行时依赖仍由 DSH 和本机环境提供。
 
-本仓库不捆绑 React 或运行时依赖；客户端由 DSH 的 browser module loader 提供 `react` 与 `react-dom`。详情卡通过 portal 挂到页面顶层，按徽标位置在视口中定位，高于桌宠和输入区工具条；上方空间不足时自动改到下方，两侧都放不下时在卡片内部滚动。Host 与客户端通过 `bailianMeter` 的 direct 调用交互，`dist/typert.host.js` 与 `dist/client.js` 的 strict `typeSymbol` 必须逐字一致。
+本仓库不捆绑 React 或运行时依赖；客户端由 DSH 的 browser module loader 提供 `react` 与 `react-dom`。详情卡通过 portal 挂到页面顶层，按徽标位置在视口中定位，高于桌宠和输入区工具条；上方空间不足时自动改到下方，两侧都放不下时在卡片内部滚动。Host 与客户端通过 `bailianMeter` 的 direct 调用交互，`typert.host.js` 与 `client.js` 的 strict `typeSymbol` 必须逐字一致。
 
 | 文件 | 职责 |
 | --- | --- |
-| `src/client.ts` | 手写 lazy-CJS 浏览器端的 TypeScript 源码；单独编译为 `dist/client.js`，保留 React 运行时注入方式，负责额度环、胶囊、卡片、可访问交互、样式与状态展示。 |
+| `src/client.ts` | 手写 lazy-CJS 浏览器端的 TypeScript 源码；单独编译为 `client.js`，保留 React 运行时注入方式，负责额度环、胶囊、卡片、可访问交互、样式与状态展示。 |
 | `src/index.ts` / `src/typert.host.ts` / `src/protocol.ts` | Host 缓存、去重、供应商识别、远程调用契约，以及两端共享的传输数据类型。 |
 | `src/cli.ts` / `src/normalize.ts` / `src/config.ts` | 本机 CLI 适配、输出归一化、常量与供应商识别。 |
-| `dist/*.js` / `dist/*.d.ts` | `tsc` 生成的运行时脚本与 Host 类型声明；随仓库发布。 |
+| 根目录 `*.js` / `*.d.ts` | `tsc` 生成的运行时脚本与 Host 类型声明；保留 DSH 直接加载的根入口，随仓库发布，不手工编辑。 |
 | `cordis.patch.yml` / `package.json` | bundle 注册、DSH client 与引擎声明。 |
 | `locale/*.json` / `icon.svg` | 插件目录中的中英文描述与原创环星图标。 |
 
-验证范围（`v0.2.0`）：`npm run check` 通过三套严格类型检查和 11 项 Node 测试，覆盖数值归一化、Typert 契约、浏览器产物不生成 ESM 标记，以及包入口全部存在。另在 Chromium 中加载编译后的 `dist/client.js` 与 React 18：模块注册和 `conversation.composer.dock` 挂载正常；示例额度从 `22.2%` 渲染为胶囊和详情卡，点击刷新只发起一次远程调用并更新到 `22.4%`，详情卡保持打开，卸载后样式已清理，页面没有未捕获异常。此前 `v0.1.x` 已在运行中的 DSH `0.3.0-rc.3` 上验证胶囊读取、键盘展开、刷新及失败状态；`v0.1.1` 修复桌宠和输入区工具条遮挡，`v0.1.2` 补充刷新禁用时的失焦保护。README 顶部使用的是真实组件与样式的独立外观预览，示例数据不是桌面截图。
+验证范围（`v0.2.1`）：`npm run check` 通过三套严格类型检查和 11 项 Node 测试，覆盖数值归一化、Typert 契约、浏览器产物不生成 ESM 标记，以及根目录包入口全部存在。另在 Chromium 中加载编译后的 `client.js` 与 React 18：模块注册和 `conversation.composer.dock` 挂载正常；示例额度从 `22.2%` 渲染为胶囊和详情卡，点击刷新只发起一次远程调用并更新到 `22.4%`，详情卡保持打开，卸载后样式已清理，页面没有未捕获异常。此前 `v0.1.x` 已在运行中的 DSH `0.3.0-rc.3` 上验证胶囊读取、键盘展开、刷新及失败状态；`v0.1.1` 修复桌宠和输入区工具条遮挡，`v0.1.2` 补充刷新禁用时的失焦保护。README 顶部使用的是真实组件与样式的独立外观预览，示例数据不是桌面截图。
 
 ## 设计来源与许可
 
