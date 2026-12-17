@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none" role="img" aria-label="Bailian monthly meter">
+  <defs>
+    <linearGradient id="bm-icon-clay" x1="7" y1="6" x2="29" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#E8A081"/>
+      <stop offset="1" stop-color="#D16F50"/>
+    </linearGradient>
+  </defs>
+  <circle cx="18" cy="18" r="11" stroke="#EADFD4" stroke-width="3" stroke-linecap="round"/>
+  <path d="M24.91 25.49A11 11 0 1 0 27.58 13.24" stroke="url(#bm-icon-clay)" stroke-width="3" stroke-linecap="round"/>
+  <path d="M18 12.7c.68 3.29 1.93 4.54 5.22 5.22-3.29.68-4.54 1.93-5.22 5.22-.68-3.29-1.93-4.54-5.22-5.22 3.29-.68 4.54-1.93 5.22-5.22Z" fill="#C58852"/>
+</svg>

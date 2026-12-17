@@ -1,0 +1,76 @@
+{
+  "name": "@x-k1230/dsh-bailian-meter",
+  "version": "0.1.0",
+  "description": "Claude-inspired monthly Bailian Token Plan meter for DeepSeek Harness, powered by the local bailian-cli.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./typert": "./typert.host.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "cli.js",
+    "config.js",
+    "normalize.js",
+    "client.js",
+    "typert.host.js",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE",
+    "icon.svg",
+    "locale/*.json"
+  ],
+  "engines": {
+    "node": ">=18",
+    "dsh": "^0.3.0-rc.3"
+  },
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-gateway",
+        "@deepseek-ai/dsh-api-remotes"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "react": "^18.2.0",
+    "@deepseek-ai/cordis": "~4.0.5",
+    "@deepseek-ai/schemastery": "~3.18.5",
+    "@deepseek-ai/dsh-typert-protocol": "0.2.1-rc.2"
+  },
+  "author": "X-K1230 (https://github.com/X-K1230)",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "client-plugin",
+    "bailian",
+    "aliyun",
+    "token-plan",
+    "quota",
+    "claude-style"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/X-K1230/dsh-bailian-meter.git"
+  },
+  "homepage": "https://github.com/X-K1230/dsh-bailian-meter#readme",
+  "bugs": {
+    "url": "https://github.com/X-K1230/dsh-bailian-meter/issues"
+  }
+}

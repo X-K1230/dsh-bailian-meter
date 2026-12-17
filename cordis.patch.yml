@@ -1,0 +1,10 @@
+# @x-k1230/dsh-bailian-meter：独立于旧额度插件的 bundle。
+# 请勿与 @skyrocks/dsh-bailian-quota 同时启用，两者都会占用输入框下方的额度展示位置。
+- insert:
+    - id: bailian-meter
+      name: "@x-k1230/dsh-bailian-meter"
+      config:
+        timeoutMs: 180000
+        cacheMs: 60000
+        # 通常留空：按 baseURL（token-plan.*.maas.aliyuncs.com）自动识别百炼套餐供应商。
+        providerIds: []
