@@ -29,6 +29,8 @@ test("strict codec 提供 create() 工厂，且类型符号与客户端逐字一
   for (const item of TYPERT.invocations) {
     assert.equal(typeof item.result.create, "function");
     assert.equal(typeof item.result.create().parse, "function");
+    assert.equal(typeof item.result.encode, "function");
+    assert.equal(typeof item.result.decode, "function");
   }
 });
 

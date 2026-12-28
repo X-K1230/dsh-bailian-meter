@@ -37,6 +37,21 @@ function runCli(timeoutMs) {
 function failure(error, detail = null) {
     return { usage: null, error, detail };
 }
+/** 纯函数：把一次非成功的 CLI 子进程结果归类，便于覆盖 Windows cmd.exe 找不到命令的分支。 */
+export function classifyCliFailure(run) {
+    if (run.timedOut)
+        return failure("cli-timeout");
+    if (run.spawnError !== null)
+        return failure("cli-not-found", `无法启动 ${CLI_COMMAND}（${run.spawnError}）`);
+    const stderr = run.stderr.trim();
+    // Windows 下经 cmd.exe 调用 .cmd 启动器时，PATH 中没有 bl 不会触发 spawn ENOENT，
+    // 而是 cmd.exe 退出码 9009 并输出“不是内部或外部命令 / not recognized”。
+    if (run.exitCode === 9009 ||
+        (!stderr.startsWith("{") && /not recognized as an internal or external command|不是内部或外部命令|command not found|cannot find/i.test(stderr))) {
+        return failure("cli-not-found", stderr || "系统找不到 bl 命令");
+    }
+    return null;
+}
 /**
  * 查询一次 Token Plan 月额度。
  * 登录态过期时 CLI 以退出码 3 提示重新执行，下一次调用会尝试自动续期，所以这里最多重试一次。
@@ -47,10 +62,13 @@ export async function queryTokenPlanUsage(options = {}) {
         : DEFAULT_TIMEOUT_MS;
     for (let attempt = 0; attempt < 2; attempt += 1) {
         const run = await runCli(timeoutMs);
-        if (run.timedOut)
-            return failure("cli-timeout", `bl 超过 ${Math.ceil(timeoutMs / 1000)} 秒未返回`);
-        if (run.spawnError !== null)
-            return failure("cli-not-found", `无法启动 ${CLI_COMMAND}（${run.spawnError}）`);
+        const classified = classifyCliFailure(run);
+        if (classified !== null) {
+            if (classified.error === "cli-timeout") {
+                return failure("cli-timeout", `bl 超过 ${Math.ceil(timeoutMs / 1000)} 秒未返回`);
+            }
+            return classified;
+        }
         if (run.exitCode === 0) {
             const parsed = parseUsageOutput(run.stdout);
             if (!parsed.ok)
@@ -63,7 +81,12 @@ export async function queryTokenPlanUsage(options = {}) {
                 continue;
             return failure("login-required", info.hint ?? info.message ?? null);
         }
-        return failure("cli-failed", info.message ?? `bl 退出码 ${run.exitCode ?? "未知"}`);
+        const detail = info.message
+            ? info.hint
+                ? `${info.message}（${info.hint}）`
+                : info.message
+            : run.stderr.trim() || `bl 退出码 ${run.exitCode ?? "未知"}`;
+        return failure("cli-failed", detail);
     }
     return failure("login-required", null);
 }

@@ -12,7 +12,12 @@ moduleLoader.load({
         const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
         // 客户端只声明调用形状；严格校验由 Host 的 typert.host.ts 编译产物完成，这里直通结果。
         const passThrough = () => ({ parse: (value) => value });
-        const strict = (typeSymbol) => ({ mode: 'strict', typeSymbol, create: passThrough });
+        const strict = (typeSymbol) => ({
+            mode: 'strict',
+            typeSymbol,
+            create: passThrough,
+            decode: (value) => value,
+        });
         const descriptor = (method, typeSymbol) => ({
             id: `${PACKAGE}#bailianMeter/${method}`,
             service: 'bailianMeter',
@@ -629,11 +634,14 @@ moduleLoader.load({
         return {
             inject: ['slots', 'remote'],
             apply(ctx) {
+                var _a;
                 ctxRef = ctx;
                 mountReady = Promise.resolve().then(() => ctx.remote.$mount(REMOTE));
-                const slots = ctx.get('slots');
-                if (slots === undefined)
-                    return;
+                ctx.effect(() => () => { ctxRef = null; });
+                const slots = (_a = ctx.get('slots')) !== null && _a !== void 0 ? _a : ctx.slots;
+                if (slots !== undefined) {
+                    ctx.effect(() => slots.inject('conversation.composer.dock', () => slots.register({ name: 'conversation.composer.dock', id: 'bailian-meter', order: 5 }, function BailianMeter() { return h(Meter); })), 'bailian-meter: composer dock');
+                }
                 ctx.effect(() => {
                     if (typeof document === 'undefined')
                         return () => { };
@@ -644,7 +652,6 @@ moduleLoader.load({
                     document.head.appendChild(style);
                     return () => style.remove();
                 });
-                slots.inject('conversation.composer.dock', () => slots.register({ name: 'conversation.composer.dock', id: 'bailian-meter', order: 5 }, function BailianMeter() { return h(Meter); }));
             },
         };
     },

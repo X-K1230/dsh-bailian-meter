@@ -9,12 +9,12 @@ interface ModuleLoader {
 
 interface MeterContext {
   get(name: string): unknown;
-  remote: { $mount(definition: unknown): unknown };
-  effect(callback: () => () => void): void;
+  remote: { $mount(definition: unknown): Promise<unknown> | unknown };
+  effect(callback: () => (() => void | Promise<void>) | void | Promise<unknown>, label?: string): unknown;
 }
 
 interface SlotRegistry {
-  inject(name: string, factory: () => unknown): void;
+  inject(name: string, factory: () => unknown, label?: string): () => void;
   register(metadata: Record<string, unknown>, component: () => ReactNode): unknown;
 }
 
@@ -123,7 +123,12 @@ moduleLoader.load({
 
     // 客户端只声明调用形状；严格校验由 Host 的 typert.host.ts 编译产物完成，这里直通结果。
     const passThrough = () => ({ parse: (value: unknown) => value });
-    const strict = (typeSymbol: string) => ({ mode: 'strict', typeSymbol, create: passThrough });
+    const strict = (typeSymbol: string) => ({
+      mode: 'strict',
+      typeSymbol,
+      create: passThrough,
+      decode: (value: unknown) => value,
+    });
     const descriptor = (method: string, typeSymbol: string) => ({
       id: `${PACKAGE}#bailianMeter/${method}`,
       service: 'bailianMeter',
@@ -793,8 +798,14 @@ moduleLoader.load({
       apply(ctx: MeterContext) {
         ctxRef = ctx;
         mountReady = Promise.resolve().then(() => ctx.remote.$mount(REMOTE));
-        const slots = ctx.get('slots') as SlotRegistry | undefined;
-        if (slots === undefined) return;
+        ctx.effect(() => () => { ctxRef = null; });
+        const slots = (ctx.get('slots') as SlotRegistry | undefined) ?? (ctx as unknown as { slots?: SlotRegistry }).slots;
+        if (slots !== undefined) {
+          ctx.effect(() => slots.inject('conversation.composer.dock', () => slots.register(
+            { name: 'conversation.composer.dock', id: 'bailian-meter', order: 5 },
+            function BailianMeter() { return h(Meter); },
+          )), 'bailian-meter: composer dock');
+        }
         ctx.effect(() => {
           if (typeof document === 'undefined') return () => {};
           const style = document.createElement('style');
@@ -804,10 +815,6 @@ moduleLoader.load({
           document.head.appendChild(style);
           return () => style.remove();
         });
-        slots.inject('conversation.composer.dock', () => slots.register(
-          { name: 'conversation.composer.dock', id: 'bailian-meter', order: 5 },
-          function BailianMeter() { return h(Meter); },
-        ));
       },
     };
   },

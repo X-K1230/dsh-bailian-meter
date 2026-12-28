@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { clampPercent, isLoginRequired, parseCliError, parseUsageOutput, toNumber } from "../src/normalize.js";
+import { classifyCliFailure } from "../src/cli.js";
 
 test("toNumber 与 clampPercent 只接受有限数字或数字字符串", () => {
   assert.equal(toNumber("0.21"), 0.21);
@@ -43,4 +44,31 @@ test("isLoginRequired 识别退出码 3 和常见登录错误", () => {
   assert.equal(isLoginRequired(1, { code: 3 }), true);
   assert.equal(isLoginRequired(1, { apiCode: "BailianGateway.Login.NotLogined", message: "" }), true);
   assert.equal(isLoginRequired(1, { message: "request timeout" }), false);
+});
+
+test("classifyCliFailure 识别 Windows cmd.exe 找不到 bl 的退出码与文案", () => {
+  assert.deepEqual(
+    classifyCliFailure({ exitCode: 9009, timedOut: false, spawnError: null, stderr: "'bl' 不是内部或外部命令，也不是可运行的程序" }),
+    { usage: null, error: "cli-not-found", detail: "'bl' 不是内部或外部命令，也不是可运行的程序" },
+  );
+  assert.equal(
+    classifyCliFailure({ exitCode: 1, timedOut: false, spawnError: null, stderr: "'bl' is not recognized as an internal or external command" })?.error,
+    "cli-not-found",
+  );
+  assert.equal(
+    classifyCliFailure({ exitCode: null, timedOut: false, spawnError: "ENOENT", stderr: "" })?.error,
+    "cli-not-found",
+  );
+  assert.equal(
+    classifyCliFailure({ exitCode: null, timedOut: true, spawnError: null, stderr: "" })?.error,
+    "cli-timeout",
+  );
+  assert.equal(
+    classifyCliFailure({ exitCode: 1, timedOut: false, spawnError: null, stderr: '{"error":{"code":1,"message":"OAuth session file access failed."}}' }),
+    null,
+  );
+  assert.equal(
+    classifyCliFailure({ exitCode: 3, timedOut: false, spawnError: null, stderr: '{"error":{"code":3}}' }),
+    null,
+  );
 });

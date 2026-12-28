@@ -1,6 +1,6 @@
 {
   "name": "@x-k1230/dsh-bailian-meter",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Claude-inspired monthly Bailian Token Plan meter for DeepSeek Harness. Requires the local Bailian CLI (bailian-cli) to be installed and signed in.",
   "license": "MIT",
   "private": true,
@@ -29,7 +29,7 @@
   ],
   "engines": {
     "node": ">=18",
-    "dsh": "^0.3.0-rc.3"
+    "dsh": "^0.4.0-rc.1"
   },
   "dsh": {
     "manifestVersion": 1,
@@ -40,17 +40,21 @@
       "platform": "web",
       "inject": [
         "@deepseek-ai/dsh-api-gateway",
-        "@deepseek-ai/dsh-api-remotes"
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-ui-conversation"
       ]
     }
   },
   "peerDependencies": {
-    "react": "^18.2.0",
-    "@deepseek-ai/cordis": "~4.0.5",
-    "@deepseek-ai/schemastery": "~3.18.5",
-    "@deepseek-ai/dsh-typert-protocol": "0.2.1-rc.2"
+    "react": "^18.2.0 || ^19.0.0",
+    "@deepseek-ai/cordis": "^4.0.0",
+    "@deepseek-ai/schemastery": "^3.18.0",
+    "@deepseek-ai/dsh-typert-protocol": "^0.4.0-rc.1"
   },
   "devDependencies": {
+    "@deepseek-ai/cordis": "4.3.0",
+    "@deepseek-ai/dsh-typert-protocol": "0.4.0-rc.1",
+    "@deepseek-ai/schemastery": "3.21.0",
     "@types/node": "26.6.12",
     "@types/react": "18.3.33",
     "@types/react-dom": "18.3.7",

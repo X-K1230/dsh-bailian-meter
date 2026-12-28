@@ -1,13 +1,20 @@
 // Typert Host 清单：声明 bailianMeter 的 3 个 direct 调用。
 // strict codec 的 typeSymbol 必须与 client.ts 的 REMOTE 描述符逐字一致。
+// DSH 0.4 的 typert-loader 要求 mode/typeSymbol/create 以及可选的 encode/decode 为函数。
 const PACKAGE = "@x-k1230/dsh-bailian-meter";
 
 export type ValueParser = (value: unknown) => unknown;
 
+export interface ResultSchema {
+  parse: ValueParser;
+}
+
 export interface ResultCodec {
   mode: "strict";
   typeSymbol: string;
-  create: () => { parse: ValueParser };
+  create: () => ResultSchema;
+  encode?: (value: unknown) => unknown;
+  decode?: (value: unknown) => unknown;
 }
 
 export interface Invocation {
@@ -44,7 +51,13 @@ function nullableNumber(field: string, value: unknown): void {
 }
 
 function codec(typeSymbol: string, parse: ValueParser): ResultCodec {
-  return { mode: "strict", typeSymbol, create: () => ({ parse }) };
+  return {
+    mode: "strict",
+    typeSymbol,
+    create: () => ({ parse }),
+    encode: parse,
+    decode: parse,
+  };
 }
 
 const result = (name: string, parse: ValueParser): ResultCodec =>
@@ -53,8 +66,10 @@ const result = (name: string, parse: ValueParser): ResultCodec =>
 function parseUsage(value: unknown): Record<string, unknown> | null {
   if (value === null) return null;
   if (!isRecord(value)) return fail("usage", "对象或 null");
-  nullableNumber("usage.usedPercent", value.usedPercent);
-  nullableNumber("usage.resetAt", value.resetAt);
+  if (typeof value.usedPercent !== "number" || !Number.isFinite(value.usedPercent)) {
+    fail("usage.usedPercent", "有限数字");
+  }
+  nullableNumber("usage.resetAt", value.resetAt ?? null);
   return value;
 }
 
@@ -63,7 +78,7 @@ function parsePayload(value: unknown): Record<string, unknown> {
   if (typeof value.fetchedAt !== "number" || !Number.isFinite(value.fetchedAt)) fail("fetchedAt", "有限数字");
   nullableString("error", value.error);
   nullableString("detail", value.detail ?? null);
-  nullableString("link", value.link);
+  if (typeof value.link !== "string" && value.link !== null) fail("link", "字符串");
   parseUsage(value.usage === undefined ? null : value.usage);
   return value;
 }

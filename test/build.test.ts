@@ -12,6 +12,12 @@ test("客户端产物保留 DSH 可执行脚本格式，不生成 ESM 模块标�
   assert.doesNotMatch(code, /^\s*(?:import|export)\b/m);
 });
 
+test("engines.dsh 声明适配 DSH 0.4.0-rc.1", () => {
+  const pkg = JSON.parse(readFileSync(root("package.json"), "utf8")) as { engines: { dsh: string } };
+  assert.match(pkg.engines.dsh, /\^0\.4\.0-rc\.1/);
+  assert.doesNotMatch(pkg.engines.dsh, /0\.3\.0/);
+});
+
 test("包入口保留 DSH 要求的根目录布局，且全部指向已生成的编译产物", () => {
   const pkg = JSON.parse(readFileSync(root("package.json"), "utf8")) as {
     main: string;

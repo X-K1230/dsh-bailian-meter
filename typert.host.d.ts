@@ -1,10 +1,13 @@
 export type ValueParser = (value: unknown) => unknown;
+export interface ResultSchema {
+    parse: ValueParser;
+}
 export interface ResultCodec {
     mode: "strict";
     typeSymbol: string;
-    create: () => {
-        parse: ValueParser;
-    };
+    create: () => ResultSchema;
+    encode?: (value: unknown) => unknown;
+    decode?: (value: unknown) => unknown;
 }
 export interface Invocation {
     id: string;
