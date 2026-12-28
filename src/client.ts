@@ -643,8 +643,9 @@ moduleLoader.load({
           }), document.body)
         : null;
 
-      return h('span', {
-        className: 'bm-slot', ref: wrapper, onMouseEnter: scheduleOpen, onMouseLeave: scheduleClose,
+      // 胶囊本体也 portal 到 body 固定右下角，避免受 shell.overlay 内部布局（flex/grid/overflow）影响。
+      const badge = h('span', {
+        className: 'bm-slot bm-slot--fixed', ref: wrapper, onMouseEnter: scheduleOpen, onMouseLeave: scheduleClose,
         onFocus: () => { if (skipFocusOpen.current) return; openNow(); }, onBlur,
         onKeyDown: (event: ReactKeyboardEvent<HTMLSpanElement>) => { if (event.key === 'ArrowUp' && !open) { event.preventDefault(); openNow(); } },
       },
@@ -661,8 +662,11 @@ moduleLoader.load({
           h('span', { className: 'bm-badge__caption' }, '月额度'))
         : h(React.Fragment, null,
           h(UsageRing, { percent: null, mode: view.mode }),
-          h('span', { className: 'bm-badge__caption' }, view.mode === 'loading' ? '读取额度' : '额度离线'))),
-      card);
+          h('span', { className: 'bm-badge__caption' }, view.mode === 'loading' ? '读取额度' : '额度离线'))));
+
+      return typeof document !== 'undefined'
+        ? createPortal(h(React.Fragment, null, badge, card), document.body)
+        : h(React.Fragment, null, badge, card);
     }
 
     const CSS = `
@@ -677,7 +681,10 @@ moduleLoader.load({
   --bm-track: #eadfd4;
 }
 .bm-slot {
-  position: relative;
+  position: fixed;
+  right: 18px;
+  bottom: 52px;
+  z-index: 900;
   display: inline-flex;
   align-items: center;
   vertical-align: middle;
@@ -694,7 +701,7 @@ moduleLoader.load({
   display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 3px 11px 3px 5px;
   color: var(--bm-ink); background: linear-gradient(180deg, #faf6f0 0%, #f3ebe2 100%);
   border: 1px solid rgba(132, 98, 76, 0.22); border-radius: 999px;
-  box-shadow: 0 1px 1px rgba(82, 55, 39, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  box-shadow: 0 4px 14px -6px rgba(82, 55, 39, 0.28), 0 1px 3px rgba(82, 55, 39, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.72);
   font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap;
   transition: transform 160ms ease, border-color 160ms ease, box-shadow 180ms ease, background-color 180ms ease;
 }
@@ -797,14 +804,15 @@ moduleLoader.load({
       inject: ['slots', 'remote'],
       apply(ctx: MeterContext) {
         ctxRef = ctx;
-        mountReady = Promise.resolve().then(() => ctx.remote.$mount(REMOTE));
+        mountReady = Promise.resolve().then(() => ctx.remote.$mount(REMOTE)).catch(() => undefined);
         ctx.effect(() => () => { ctxRef = null; });
         const slots = (ctx.get('slots') as SlotRegistry | undefined) ?? (ctx as unknown as { slots?: SlotRegistry }).slots;
         if (slots !== undefined) {
-          ctx.effect(() => slots.inject('conversation.composer.dock', () => slots.register(
-            { name: 'conversation.composer.dock', id: 'bailian-meter', order: 5 },
+          // shell.overlay 是 DSH 官方提供给插件的全窗口常驻浮层插槽，不受 composer.dock 的 variant === 'composer' 条件限制。
+          ctx.effect(() => slots.inject('shell.overlay', () => slots.register(
+            { name: 'shell.overlay', id: 'bailian-meter', order: 50 },
             function BailianMeter() { return h(Meter); },
-          )), 'bailian-meter: composer dock');
+          )), 'bailian-meter: shell overlay');
         }
         ctx.effect(() => {
           if (typeof document === 'undefined') return () => {};
