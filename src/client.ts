@@ -351,9 +351,25 @@ moduleLoader.load({
         const requestId = ++sequence.current;
         setState((previous) => ({ ...previous, phase: previous.payload ? previous.phase : 'loading', pending: true }));
         try {
-          const payload = await invokeRemote<MeterPayload>(method);
-          if (requestId !== sequence.current) return;
-          setState({ phase: 'ready', pending: false, payload, message: null });
+          if (mountReady !== null) await mountReady;
+          let lastError: unknown = null;
+          for (let attempt = 0; attempt < 4; attempt += 1) {
+            try {
+              const payload = await invokeRemote<MeterPayload>(method);
+              if (requestId !== sequence.current) return;
+              setState({ phase: 'ready', pending: false, payload, message: null });
+              return;
+            } catch (error) {
+              lastError = error;
+              const text = error instanceof Error ? `${error.name} ${error.message}` : String(error);
+              if (attempt < 3 && /remote-unavailable|尚未连接|transport|network|ECONNRESET/i.test(text)) {
+                await new Promise(resolve => setTimeout(resolve, 600 * (attempt + 1)));
+                continue;
+              }
+              throw error;
+            }
+          }
+          throw lastError;
         } catch (error) {
           if (requestId !== sequence.current) return;
           const message = error instanceof Error ? error.message : String(error);
