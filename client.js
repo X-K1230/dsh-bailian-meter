@@ -506,7 +506,48 @@ moduleLoader.load({
                     onMouseEnter: cancelClose, onMouseLeave: scheduleClose,
                 }), document.body)
                 : null;
-            // 胶囊本体也 portal 到 body 固定右下角，避免受 shell.overlay 内部布局（flex/grid/overflow）影响。
+            const [dockPos, setDockPos] = useState({ right: 18, top: 0, visible: false });
+            useLayoutEffect(() => {
+                if (typeof document === 'undefined')
+                    return undefined;
+                let raf = 0;
+                function update() {
+                    const cards = Array.from(document.querySelectorAll('[data-composer-card]'));
+                    // 多个输入框（如分栏）时取当前视口内可见的那个，或最后一个
+                    const target = cards.filter(c => c.getBoundingClientRect().height > 0).pop();
+                    if (!target) {
+                        setDockPos(prev => prev.visible ? { right: 18, top: 0, visible: false } : prev);
+                        return;
+                    }
+                    const rect = target.getBoundingClientRect();
+                    // 放在模型栏（输入框卡片）下方，右边缘与输入框右边缘对齐；底部预留 12px 安全边距。
+                    const top = Math.min(window.innerHeight - 44, rect.bottom + 8);
+                    setDockPos(prev => prev.top === top && prev.right === window.innerWidth - rect.right && prev.visible
+                        ? prev
+                        : { right: Math.max(8, window.innerWidth - rect.right), top, visible: true });
+                }
+                function schedule() {
+                    if (raf)
+                        cancelAnimationFrame(raf);
+                    raf = requestAnimationFrame(update);
+                }
+                update();
+                window.addEventListener('resize', schedule);
+                window.addEventListener('scroll', schedule, true);
+                const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
+                if (observer)
+                    observer.observe(document.body);
+                const interval = window.setInterval(update, 1500);
+                return () => {
+                    if (raf)
+                        cancelAnimationFrame(raf);
+                    window.clearInterval(interval);
+                    window.removeEventListener('resize', schedule);
+                    window.removeEventListener('scroll', schedule, true);
+                    if (observer)
+                        observer.disconnect();
+                };
+            }, []);
             const badge = h('span', {
                 className: 'bm-slot bm-slot--fixed', ref: wrapper, onMouseEnter: scheduleOpen, onMouseLeave: scheduleClose,
                 onFocus: () => { if (skipFocusOpen.current)
@@ -522,9 +563,14 @@ moduleLoader.load({
             }, view.mode === 'data'
                 ? h(React.Fragment, null, h(UsageRing, { percent: view.percent, mode: 'data' }), h('span', { className: 'bm-badge__value' }, formatBadgePercent(view.percent)), h('span', { className: 'bm-badge__divider', 'aria-hidden': 'true' }), h('span', { className: 'bm-badge__caption' }, '月额度'))
                 : h(React.Fragment, null, h(UsageRing, { percent: null, mode: view.mode }), h('span', { className: 'bm-badge__caption' }, view.mode === 'loading' ? '读取额度' : '额度离线'))));
+            const positionedBadge = h('div', {
+                style: dockPos.visible
+                    ? { position: 'fixed', right: `${dockPos.right}px`, top: `${dockPos.top}px`, bottom: 'auto', zIndex: 900, pointerEvents: 'none' }
+                    : { display: 'none' },
+            }, badge);
             return typeof document !== 'undefined'
-                ? createPortal(h(React.Fragment, null, badge, card), document.body)
-                : h(React.Fragment, null, badge, card);
+                ? createPortal(h(React.Fragment, null, positionedBadge, card), document.body)
+                : h(React.Fragment, null, positionedBadge, card);
         }
         const CSS = `
 .bm-slot, .bm-popover {
@@ -538,10 +584,8 @@ moduleLoader.load({
   --bm-track: #eadfd4;
 }
 .bm-slot {
-  position: fixed;
-  right: 18px;
-  bottom: 52px;
-  z-index: 900;
+  position: relative;
+  pointer-events: auto;
   display: inline-flex;
   align-items: center;
   vertical-align: middle;

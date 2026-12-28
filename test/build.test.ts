@@ -11,7 +11,7 @@ test("客户端产物保留 DSH 可执行脚本格式，不生成 ESM 模块标�
   assert.match(code, /moduleLoader\.load\(\{[\s\S]*id: '@x-k1230\/dsh-bailian-meter'[\s\S]*\}\);\s*$/);
   assert.match(code, /slots\.inject\('shell\.overlay'/);
   assert.doesNotMatch(code, /slots\.inject\('conversation\.composer\.dock'/);
-  assert.match(code, /position: fixed;\s*right: 18px;\s*bottom: 52px;/);
+  assert.match(code, /data-composer-card/);
   assert.doesNotMatch(code, /^\s*(?:import|export)\b/m);
 });
 
