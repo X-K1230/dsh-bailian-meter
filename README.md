@@ -149,7 +149,7 @@ npm run check
 | `cordis.patch.yml` / `package.json` | bundle 注册、DSH client 与引擎声明。 |
 | `locale/*.json` / `icon.svg` | 插件目录中的中英文描述与原创环星图标。 |
 
-验证范围（`v0.2.3`）：适配 DSH `0.4.0-rc.1`，更新 `engines.dsh` 与 peer 依赖，Typert 清单通过 DSH 0.4 自带 `typert-loader` 的 `validateTypertManifest` 校验。修复 Windows 下未安装 `bl` 时 `cmd.exe` 返回退出码 `9009`（“不是内部或外部命令”）被误报为普通查询失败的问题，现在会正确提示「请先安装并登录百炼 CLI」。修正样式与 dock 插槽的生命周期清理，确保停用或热重载时不残留。`npm run check` 通过三套严格类型检查与 13 项 Node 测试。此前版本已在 DSH `0.3.0-rc.3` 完成真实安装、展开与刷新验证；README 顶部使用的是真实组件与样式的独立外观预览，示例数据不是桌面截图。
+验证范围（`v0.2.3`）：适配 DSH `0.4.0-rc.1`，更新 `engines.dsh` 与 peer 依赖，Typert 清单通过 DSH 0.4 自带 `typert-loader` 的 `validateTypertManifest` 校验。修复 Windows 下未安装 `bl` 时 `cmd.exe` 返回退出码 `9009`（“不是内部或外部命令”）被误报为普通查询失败的问题，现在会正确提示「请先安装并登录百炼 CLI」。修正样式与 dock 插槽的生命周期清理，确保停用或热重载时不残留。`npm run check` 通过三套严格类型检查与 13 项 Node 测试。此前版本已在 DSH `0.3.0-rc.3` 完成真实安装、展开与刷新验证；`v0.2.3` 已安装到运行中的 DSH `0.4.0-rc.1` 并处于 enabled / active，输入框下方胶囊实测读出「本月已使用 56.9%」。README 顶部使用的是真实组件与样式的独立外观预览，示例数据不是桌面截图。
 
 ## 鸣谢与许可
 
