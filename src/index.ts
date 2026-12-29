@@ -1,9 +1,6 @@
 // Host 半：经由本机 bailian-cli 读取阿里云百炼 Token Plan 的月用量。
 // 认证、续期与凭据存储由 CLI 负责；插件只解析归一化后的月已用比例与重置时间。
-import fs from "node:fs";
-import { IncomingMessage, type ServerResponse } from "node:http";
-import os from "node:os";
-import path from "node:path";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Context } from "@deepseek-ai/cordis";
 import z from "@deepseek-ai/schemastery";
 import { TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
@@ -17,7 +14,6 @@ import {
   tokenPlanIdsFromForms,
 } from "./config.js";
 import {
-  DESKTOP_DIAG_ROUTE,
   DESKTOP_ROUTE,
   DesktopManager,
   isSameOriginRequest,
@@ -86,50 +82,8 @@ export class BailianMeterGateway extends TypertRemoteService {
         path: DESKTOP_ROUTE,
         handler: (req, res) => { void this.handleDesktopHttp(req, res); },
       }), "dsh-bailian-meter: desktop mode route");
-      scope.effect(() => server.register({
-        kind: "exact",
-        path: DESKTOP_DIAG_ROUTE,
-        handler: (req, res) => { void this.handleDiagHttp(req, res); },
-      }), "dsh-bailian-meter: client diagnostics route");
     });
     void this.desktop.resume();
-    this.ctx.inject(["clientModules"], (child: unknown) => {
-      const scope = child as {
-        clientModules?: { graph?: () => unknown };
-        get?: (name: string) => unknown;
-        effect?: (callback: () => unknown, label?: string) => unknown;
-      };
-      const modules = (scope.clientModules ?? scope.get?.("clientModules")) as { graph?: () => unknown } | undefined;
-      const dump = (): void => {
-        try {
-          const graph = modules?.graph?.() as { entries?: unknown[] } | undefined;
-          const rows = Array.isArray(graph?.entries) ? graph.entries : [];
-          const pick = (row: unknown): Record<string, unknown> | null => {
-            if (!isRecord(row)) return null;
-            return {
-              id: row.id, rev: row.rev, url: row.url, inject: row.inject, external: row.external, phase: row.phase,
-            };
-          };
-          const related = rows
-            .filter((row) => isRecord(row) && typeof row.id === "string" && /bailian|meter/.test(row.id))
-            .map(pick);
-          const rawRows = rows.filter((row) => isRecord(row) && typeof row.id === "string" && /bailian|meter/.test(row.id));
-          this.writeClientDiag(JSON.stringify({ kind: "host-client-graph", count: rows.length, related, raw: rawRows.map((r) => JSON.stringify(r).slice(0, 800)) }));
-        } catch (error) {
-          this.writeClientDiag(JSON.stringify({ kind: "host-client-graph-error", message: error instanceof Error ? error.message : String(error) }));
-        }
-      };
-      try {
-        const mod = modules as { onGraphChanged?: (cb: () => void) => () => void; onRebuilt?: (cb: (id: string, rev: string) => void) => () => void } | undefined;
-        if (typeof mod?.onGraphChanged === "function") {
-          const off = mod.onGraphChanged(() => { setTimeout(dump, 50); });
-          scope.effect?.(() => off, "dsh-bailian-meter: client graph changed diag");
-        }
-      } catch { /* 诊断监听失败不影响主流程 */ }
-      const timer = setTimeout(dump, 1800);
-      timer.unref?.();
-      scope.effect?.(() => () => { clearTimeout(timer); }, "dsh-bailian-meter: client graph diag");
-    });
   }
 
   private async handleDesktopHttp(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -179,47 +133,7 @@ export class BailianMeterGateway extends TypertRemoteService {
     }
   }
 
-  private writeClientDiag(text: string): void {
-    try {
-      const home = (process.env.DSH_HOME ?? "").trim() || path.join(os.homedir(), ".dsh");
-      const dir = path.join(home, "storages");
-      fs.mkdirSync(dir, { recursive: true });
-      fs.appendFileSync(path.join(dir, "dsh-bailian-meter-client-diag.log"), `${new Date().toISOString()} ${text}\n`, "utf8");
-    } catch {
-      // 诊断写入失败不能影响主流程。
-    }
-  }
-
-  reportClientDiag(payload: string): boolean {
-    if (typeof payload !== "string") return false;
-    this.writeClientDiag(payload.length > 24000 ? `${payload.slice(0, 24000)}…` : payload);
-    return true;
-  }
-
-  private async handleDiagHttp(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const send = (status: number, payload: unknown): void => {
-      const body = JSON.stringify(payload);
-      res.writeHead(status, { "content-type": "application/json; charset=utf-8", "content-length": Buffer.byteLength(body), "cache-control": "no-store" });
-      res.end(body);
-    };
-    try {
-      if (!isSameOriginRequest(req.headers as Record<string, string | string[] | undefined>)) {
-        send(403, { ok: false });
-        return;
-      }
-      if ((req.method ?? "GET") !== "POST") {
-        send(405, { ok: false });
-        return;
-      }
-      const body = await readJsonBody(req, 32768);
-      this.writeClientDiag(JSON.stringify(body));
-      send(200, { ok: true });
-    } catch (error) {
-      send(500, { ok: false, reason: error instanceof Error ? error.message : String(error) });
-    }
-  }
-
-  // provider id 由用户自定义，因此只按 profile 中的 baseURL 判断是否属于百炼套餐。
+  // provider id 由用户自定义，因此按 profile 中的 baseURL 与命名判断是否属于百炼供应商。
   async providerIds(): Promise<ProviderList> {
     const now = Date.now();
     if (this.idsCache !== null && now - this.idsCache.at < PROVIDER_IDS_CACHE_MS) return this.idsCache.value;

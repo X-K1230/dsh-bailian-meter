@@ -18,7 +18,7 @@ interface SlotRegistry {
   register(metadata: Record<string, unknown>, component: () => ReactNode): unknown;
 }
 
-type RemoteMethod = 'read' | 'refresh' | 'providerIds' | 'desktopState' | 'setDesktopMode' | 'reportClientDiag';
+type RemoteMethod = 'read' | 'refresh' | 'providerIds' | 'desktopState' | 'setDesktopMode';
 type MeterPhase = 'loading' | 'ready' | 'error';
 
 interface DesktopModeState {
@@ -127,7 +127,6 @@ interface MeterCardProps {
 
     const PACKAGE = '@x-k1230/dsh-bailian-meter';
     const DESKTOP_ROUTE = '/dsh-bailian-meter-4b7d/desktop-mode';
-    const DIAG_ROUTE = '/dsh-bailian-meter-4b7d/diag';
     const POLL_MS = 600000;
     const RING_RADIUS = 8.4;
     const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
@@ -154,15 +153,6 @@ interface MeterCardProps {
       (value) => { if (typeof value !== 'boolean') throw new Error(`${name}: 需要布尔值`); return value; },
       { type: 'boolean' },
     );
-    const stringParameter = (name: string, maxLength: number) => parameterSchema(
-      name, `${PACKAGE}#BailianMeter${name[0]!.toUpperCase()}${name.slice(1)}Param`,
-      (value) => {
-        if (typeof value !== 'string') throw new Error(`${name}: 需要字符串`);
-        if (value.length > maxLength) throw new Error(`${name}: 长度不超过 ${maxLength}`);
-        return value;
-      },
-      { type: 'string', maxLength },
-    );
     const descriptor = (method: string, typeSymbol: string, parameters: unknown[] = []) => ({
       id: `${PACKAGE}#bailianMeter/${method}`,
       service: 'bailianMeter',
@@ -180,42 +170,12 @@ interface MeterCardProps {
         descriptor('providerIds', `${PACKAGE}#BailianMeterProvidersResult`),
         descriptor('desktopState', `${PACKAGE}#BailianMeterDesktopStateResult`),
         descriptor('setDesktopMode', `${PACKAGE}#BailianMeterDesktopModeStateResult`, [booleanParameter('enabled')]),
-        descriptor('reportClientDiag', `${PACKAGE}#BailianMeterDiagResult`, [stringParameter('payload', 24000)]),
       ],
     };
 
     let ctxRef: MeterContext | null = null;
     let mountReady: Promise<unknown> | null = null;
-    let mountStatus = 'pending';
     let instanceSeed = 0;
-
-    function reportDiag(kind: string, data: Record<string, unknown> = {}): void {
-      try {
-        const text = JSON.stringify({ kind, at: Date.now(), ...data });
-        try {
-          if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
-            const previous = window.localStorage.getItem('dsh-bailian-meter:diag') ?? '';
-            window.localStorage.setItem('dsh-bailian-meter:diag', `${previous.slice(-6000)}${previous ? '\n' : ''}${text}`);
-          }
-        } catch { /* 忽略 */ }
-        try {
-          if (typeof fetch === 'function') {
-            void fetch(DIAG_ROUTE, {
-              method: 'POST', cache: 'no-store', credentials: 'same-origin',
-              headers: { 'content-type': 'application/json' },
-              body: text,
-            }).catch(() => undefined);
-          }
-        } catch { /* 忽略 */ }
-        try {
-          if (mountReady !== null && ctxRef !== null) {
-            void Promise.resolve(mountReady)
-              .then(() => ctxRef === null ? false : invokeRemote<boolean>('reportClientDiag', text))
-              .catch(() => undefined);
-          }
-        } catch { /* 忽略 */ }
-      } catch { /* 诊断永远不能影响插件主流程 */ }
-    }
 
     function clampPercent(value: number): number {
       return Math.max(0, Math.min(100, value));
@@ -833,38 +793,6 @@ interface MeterCardProps {
       const bailianIds = useBailianProviderIds();
       const bailianActive = isBailianProvider(currentProvider, bailianIds);
       const { state, refresh } = useMeter(bailianActive);
-      useEffect(() => {
-        reportDiag('meter-state', {
-          providerDom: readDomProvider(),
-          provider: currentProvider,
-          bailianIds,
-          bailianActive,
-          phase: state.phase,
-        });
-      }, [currentProvider, bailianActive, bailianIds.join(','), state.phase]);
-      useEffect(() => {
-        const snapshot = (): void => {
-          try {
-            const labels = Array.from(document.querySelectorAll('[data-provider-id]')).map((el) => el.getAttribute('data-provider-id'));
-            const menuButtons = Array.from(document.querySelectorAll('button[aria-haspopup="menu"]')).map((el) => el.textContent?.slice(0, 40) ?? '');
-            const overlay = document.querySelector('[data-slot="shell.overlay"]');
-            reportDiag('dom-snapshot', {
-              labels, menuButtons,
-              selectionFocus: document.querySelectorAll('[data-selection-focus]').length,
-              composerCards: document.querySelectorAll('[data-composer-card]').length,
-              overlayChildren: overlay ? overlay.children.length : -1,
-              stylePresent: !!document.getElementById('dsh-bailian-meter-style'),
-              viewport: [window.innerWidth, window.innerHeight],
-            });
-          } catch (error) {
-            reportDiag('dom-snapshot-error', { message: error instanceof Error ? error.message : String(error) });
-          }
-        };
-        snapshot();
-        const t1 = window.setTimeout(snapshot, 1500);
-        const t2 = window.setTimeout(snapshot, 5000);
-        return () => { window.clearTimeout(t1); window.clearTimeout(t2); };
-      }, []);
       const [open, setOpen] = useState(false);
       const [uid] = useState(() => ++instanceSeed);
       const [now, setNow] = useState(() => Date.now());
@@ -1116,32 +1044,10 @@ interface MeterCardProps {
           : { position: 'fixed', right: `${dockPos.right}px`, bottom: '4px', zIndex: 900, pointerEvents: 'none' },
       }, badge);
 
-      // 仅当供应商无法识别时显示一条很小的诊断条；识别到非百炼供应商时保持安静隐藏。
-      const unknownProvider = currentProvider === null || currentProvider === '';
-      let diagText = '';
-      if (unknownProvider) {
-        try {
-          diagText = `BM v0.3.6 供应商未识别 dom=${String(readDomProvider())} svc=${String(currentProvider)} ids=${bailianIds.length} theme=${String(document.body.getAttribute('data-dsh-claude-model'))} official=${document.querySelectorAll('[data-provider-id]').length} seat=${document.querySelectorAll('.dsh-claude-model-seat').length} mount=${mountStatus}`;
-          window.localStorage.setItem('dsh-bailian-meter:strip', diagText);
-        } catch { diagText = 'BM v0.3.6 供应商未识别（诊断读取失败）'; }
-      }
-      const debugStrip = unknownProvider ? h('div', {
-        'data-bm-diag': '1',
-        style: {
-          position: 'fixed', top: '2px', left: '50%', transform: 'translateX(-50%)', zIndex: 99999,
-          maxWidth: '92vw', padding: '2px 7px', borderRadius: '4px', background: 'rgba(17,17,17,0.82)',
-          color: '#9cff9c', font: '10px/1.4 Consolas, monospace', whiteSpace: 'nowrap', overflow: 'hidden',
-          textOverflow: 'ellipsis', pointerEvents: 'none',
-        },
-      }, diagText) : null;
-
-      if (!bailianActive) {
-        if (debugStrip === null) return null;
-        return typeof document !== 'undefined' ? createPortal(debugStrip, document.body) : debugStrip;
-      }
+      if (!bailianActive) return null;
       return typeof document !== 'undefined'
-        ? createPortal(h(React.Fragment, null, positionedBadge, card, debugStrip), document.body)
-        : h(React.Fragment, null, positionedBadge, card, debugStrip);
+        ? createPortal(h(React.Fragment, null, positionedBadge, card), document.body)
+        : h(React.Fragment, null, positionedBadge, card);
     }
 
     const CSS = `
@@ -1288,13 +1194,6 @@ interface MeterCardProps {
     class MeterBoundary extends ReactAny.Component {
       state = { failed: false };
       static getDerivedStateFromError(): { failed: boolean } { return { failed: true }; }
-      componentDidCatch(error: unknown, info: unknown): void {
-        const componentStack = info && typeof info === 'object' && 'componentStack' in info ? String((info as { componentStack?: unknown }).componentStack) : '';
-        reportDiag('render-error', {
-          error: error instanceof Error ? (error.stack ?? error.message) : String(error),
-          componentStack: componentStack.slice(0, 1500),
-        });
-      }
       render(): ReactNode {
         if (this.state.failed) return null;
         return (this.props as { children?: ReactNode }).children;
@@ -1305,40 +1204,11 @@ interface MeterCardProps {
       inject: ['slots', 'remote'],
       apply(ctx: MeterContext) {
         ctxRef = ctx;
-        mountReady = Promise.resolve().then(() => ctx.remote.$mount(REMOTE)).then((value) => {
-          mountStatus = 'ok';
-          reportDiag('remote-mounted', { ok: true });
-          return value;
-        }).catch((error: unknown) => {
-          mountStatus = `failed:${error instanceof Error ? error.message : String(error)}`.slice(0, 90);
-          reportDiag('remote-mount-failed', { message: error instanceof Error ? error.message : String(error) });
-          return undefined;
-        });
-        const onWindowError = (event: ErrorEvent): void => {
-          reportDiag('window-error', { message: event.message, filename: event.filename, line: event.lineno, column: event.colno, stack: event.error instanceof Error ? event.error.stack : undefined });
-        };
-        const onUnhandled = (event: PromiseRejectionEvent): void => {
-          const reason = event.reason;
-          reportDiag('unhandled-rejection', { reason: reason instanceof Error ? (reason.stack ?? reason.message) : String(reason) });
-        };
-        window.addEventListener('error', onWindowError);
-        window.addEventListener('unhandledrejection', onUnhandled);
-        let applyInfo: Record<string, unknown> = {};
-        try {
-          applyInfo = {
-            slots: !!(ctx.get('slots') ?? (ctx as unknown as { slots?: unknown }).slots),
-            uiSession: !!(ctx.get('uiSession') ?? (ctx as unknown as { uiSession?: unknown }).uiSession),
-            modelDirectories: !!(ctx.get('modelDirectories') ?? (ctx as unknown as { modelDirectories?: unknown }).modelDirectories),
-            remoteService: !!(ctx.get('remote.bailianMeter') ?? (ctx as unknown as { remote?: unknown }).remote),
-            domProvider: readDomProvider(),
-          };
-        } catch (error) {
-          applyInfo = { error: String(error) };
-        }
-        reportDiag('apply', applyInfo);
+        mountReady = Promise.resolve().then(() => ctx.remote.$mount(REMOTE)).then(
+          (value) => value,
+          () => undefined,
+        );
         ctx.effect(() => () => {
-          window.removeEventListener('error', onWindowError);
-          window.removeEventListener('unhandledrejection', onUnhandled);
           ctxRef = null;
         });
         const slots = (ctx.get('slots') as SlotRegistry | undefined) ?? (ctx as unknown as { slots?: SlotRegistry }).slots;

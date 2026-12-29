@@ -90,19 +90,6 @@ function booleanParam(name) {
         strictCodec: schema(),
     };
 }
-function stringParam(name, maxLength) {
-    const schema = () => ({
-        ...codec(`${PACKAGE}#BailianMeter${name[0].toUpperCase()}${name.slice(1)}Param`, (value) => {
-            if (typeof value !== "string")
-                fail(name, "字符串");
-            if (value.length > maxLength)
-                fail(name, `长度不超过 ${maxLength} 的字符串`);
-            return value;
-        }),
-        jsonSchema: { type: "string", maxLength },
-    });
-    return { name, wire: name, source: "json", codec: schema(), strictCodec: schema() };
-}
 const invocation = (method, parameters, resultCodec) => ({
     id: `${PACKAGE}#bailianMeter/${method}`,
     service: "bailianMeter",
@@ -122,11 +109,6 @@ export const TYPERT = {
         invocation("providerIds", [], result("Providers", parseProviderList)),
         invocation("desktopState", [], result("DesktopState", parseDesktopState)),
         invocation("setDesktopMode", [booleanParam("enabled")], result("DesktopModeState", parseDesktopState)),
-        invocation("reportClientDiag", [stringParam("payload", 24000)], result("Diag", (value) => {
-            if (typeof value !== "boolean")
-                fail("result", "布尔值");
-            return value;
-        })),
     ],
     model: { services: [], events: [], objects: [] },
 };

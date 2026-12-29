@@ -1,8 +1,6 @@
 import { type ChildProcess, type SpawnOptions } from "node:child_process";
 import type { MeterPayload } from "./protocol.js";
 export declare const DESKTOP_ROUTE = "/dsh-bailian-meter-4b7d/desktop-mode";
-export declare const DESKTOP_DIAG_ROUTE = "/dsh-bailian-meter-4b7d/diag";
-export declare const DESKTOP_ROUTE_PREFIX = "/dsh-bailian-meter-4b7d";
 export interface DesktopState {
     ok: boolean;
     enabled: boolean;
