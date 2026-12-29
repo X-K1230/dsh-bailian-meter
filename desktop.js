@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 export const DESKTOP_ROUTE = "/dsh-bailian-meter-4b7d/desktop-mode";
+export const DESKTOP_DIAG_ROUTE = "/dsh-bailian-meter-4b7d/diag";
 export const DESKTOP_ROUTE_PREFIX = "/dsh-bailian-meter-4b7d";
 const DEFAULT_REFRESH_MS = 10 * 60 * 1000;
 export function defaultDshHome(env = process.env) {

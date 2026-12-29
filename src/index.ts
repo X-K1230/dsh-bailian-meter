@@ -1,6 +1,9 @@
 // Host 半：经由本机 bailian-cli 读取阿里云百炼 Token Plan 的月用量。
 // 认证、续期与凭据存储由 CLI 负责；插件只解析归一化后的月已用比例与重置时间。
-import type { IncomingMessage, ServerResponse } from "node:http";
+import fs from "node:fs";
+import { IncomingMessage, type ServerResponse } from "node:http";
+import os from "node:os";
+import path from "node:path";
 import type { Context } from "@deepseek-ai/cordis";
 import z from "@deepseek-ai/schemastery";
 import { TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
@@ -14,6 +17,7 @@ import {
   tokenPlanIdsFromForms,
 } from "./config.js";
 import {
+  DESKTOP_DIAG_ROUTE,
   DESKTOP_ROUTE,
   DesktopManager,
   isSameOriginRequest,
@@ -82,6 +86,11 @@ export class BailianMeterGateway extends TypertRemoteService {
         path: DESKTOP_ROUTE,
         handler: (req, res) => { void this.handleDesktopHttp(req, res); },
       }), "dsh-bailian-meter: desktop mode route");
+      scope.effect(() => server.register({
+        kind: "exact",
+        path: DESKTOP_DIAG_ROUTE,
+        handler: (req, res) => { void this.handleDiagHttp(req, res); },
+      }), "dsh-bailian-meter: client diagnostics route");
     });
     void this.desktop.resume();
   }
@@ -130,6 +139,46 @@ export class BailianMeterGateway extends TypertRemoteService {
         ok: false,
         reason: error instanceof Error ? error.message : String(error),
       });
+    }
+  }
+
+  private writeClientDiag(text: string): void {
+    try {
+      const home = (process.env.DSH_HOME ?? "").trim() || path.join(os.homedir(), ".dsh");
+      const dir = path.join(home, "storages");
+      fs.mkdirSync(dir, { recursive: true });
+      fs.appendFileSync(path.join(dir, "dsh-bailian-meter-client-diag.log"), `${new Date().toISOString()} ${text}\n`, "utf8");
+    } catch {
+      // 诊断写入失败不能影响主流程。
+    }
+  }
+
+  reportClientDiag(payload: string): boolean {
+    if (typeof payload !== "string") return false;
+    this.writeClientDiag(payload.length > 24000 ? `${payload.slice(0, 24000)}…` : payload);
+    return true;
+  }
+
+  private async handleDiagHttp(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const send = (status: number, payload: unknown): void => {
+      const body = JSON.stringify(payload);
+      res.writeHead(status, { "content-type": "application/json; charset=utf-8", "content-length": Buffer.byteLength(body), "cache-control": "no-store" });
+      res.end(body);
+    };
+    try {
+      if (!isSameOriginRequest(req.headers as Record<string, string | string[] | undefined>)) {
+        send(403, { ok: false });
+        return;
+      }
+      if ((req.method ?? "GET") !== "POST") {
+        send(405, { ok: false });
+        return;
+      }
+      const body = await readJsonBody(req, 32768);
+      this.writeClientDiag(JSON.stringify(body));
+      send(200, { ok: true });
+    } catch (error) {
+      send(500, { ok: false, reason: error instanceof Error ? error.message : String(error) });
     }
   }
 

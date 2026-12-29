@@ -1,4 +1,4 @@
-// Typert Host 清单：声明 bailianMeter 的 3 个 direct 调用。
+// Typert Host 清单：声明 bailianMeter 的 direct 调用。
 // strict codec 的 typeSymbol 必须与 client.ts 的 REMOTE 描述符逐字一致。
 // DSH 0.4 的 typert-loader 要求 mode/typeSymbol/create 以及可选的 encode/decode 为函数。
 const PACKAGE = "@x-k1230/dsh-bailian-meter";
@@ -130,6 +130,18 @@ function booleanParam(name: string): ParameterDescriptor {
   };
 }
 
+function stringParam(name: string, maxLength: number): ParameterDescriptor {
+  const schema = (): ParameterCodec => ({
+    ...codec(`${PACKAGE}#BailianMeter${name[0]!.toUpperCase()}${name.slice(1)}Param`, (value: unknown) => {
+      if (typeof value !== "string") fail(name, "字符串");
+      if (value.length > maxLength) fail(name, `长度不超过 ${maxLength} 的字符串`);
+      return value;
+    }),
+    jsonSchema: { type: "string", maxLength },
+  });
+  return { name, wire: name, source: "json", codec: schema(), strictCodec: schema() };
+}
+
 const invocation = (method: string, parameters: ParameterDescriptor[], resultCodec: ResultCodec): Invocation => ({
   id: `${PACKAGE}#bailianMeter/${method}`,
   service: "bailianMeter",
@@ -150,6 +162,10 @@ export const TYPERT: HostManifest = {
     invocation("providerIds", [], result("Providers", parseProviderList)),
     invocation("desktopState", [], result("DesktopState", parseDesktopState)),
     invocation("setDesktopMode", [booleanParam("enabled")], result("DesktopModeState", parseDesktopState)),
+    invocation("reportClientDiag", [stringParam("payload", 24000)], result("Diag", (value: unknown) => {
+      if (typeof value !== "boolean") fail("result", "布尔值");
+      return value;
+    })),
   ],
   model: { services: [], events: [], objects: [] },
 };

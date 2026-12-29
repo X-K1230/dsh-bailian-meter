@@ -8,6 +8,7 @@ moduleLoader.load({
         const { useState, useEffect, useLayoutEffect, useRef, useCallback } = React;
         const PACKAGE = '@x-k1230/dsh-bailian-meter';
         const DESKTOP_ROUTE = '/dsh-bailian-meter-4b7d/desktop-mode';
+        const DIAG_ROUTE = '/dsh-bailian-meter-4b7d/diag';
         const POLL_MS = 600000;
         const RING_RADIUS = 8.4;
         const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
@@ -17,8 +18,26 @@ moduleLoader.load({
             mode: 'strict',
             typeSymbol,
             create: passThrough,
+            encode: (value) => value,
             decode: (value) => value,
         });
+        const parameterSchema = (name, typeSymbol, parse, jsonSchema) => {
+            const schema = () => ({
+                ...strict(typeSymbol),
+                create: () => ({ parse }),
+                jsonSchema,
+            });
+            return { name, wire: name, source: 'json', codec: schema(), strictCodec: schema() };
+        };
+        const booleanParameter = (name) => parameterSchema(name, `${PACKAGE}#BailianMeter${name}Param`, (value) => { if (typeof value !== 'boolean')
+            throw new Error(`${name}: 需要布尔值`); return value; }, { type: 'boolean' });
+        const stringParameter = (name, maxLength) => parameterSchema(name, `${PACKAGE}#BailianMeter${name[0].toUpperCase()}${name.slice(1)}Param`, (value) => {
+            if (typeof value !== 'string')
+                throw new Error(`${name}: 需要字符串`);
+            if (value.length > maxLength)
+                throw new Error(`${name}: 长度不超过 ${maxLength}`);
+            return value;
+        }, { type: 'string', maxLength });
         const descriptor = (method, typeSymbol, parameters = []) => ({
             id: `${PACKAGE}#bailianMeter/${method}`,
             service: 'bailianMeter',
@@ -28,12 +47,6 @@ moduleLoader.load({
             parameters,
             result: strict(typeSymbol),
         });
-        const booleanParameter = (name) => ({
-            name,
-            wire: name,
-            source: 'json',
-            codec: strict(`${PACKAGE}#BailianMeter${name}Param`),
-        });
         const REMOTE = {
             package: PACKAGE,
             descriptors: [
@@ -42,11 +55,36 @@ moduleLoader.load({
                 descriptor('providerIds', `${PACKAGE}#BailianMeterProvidersResult`),
                 descriptor('desktopState', `${PACKAGE}#BailianMeterDesktopStateResult`),
                 descriptor('setDesktopMode', `${PACKAGE}#BailianMeterDesktopModeStateResult`, [booleanParameter('enabled')]),
+                descriptor('reportClientDiag', `${PACKAGE}#BailianMeterDiagResult`, [stringParameter('payload', 24000)]),
             ],
         };
         let ctxRef = null;
         let mountReady = null;
         let instanceSeed = 0;
+        function reportDiag(kind, data = {}) {
+            try {
+                const text = JSON.stringify({ kind, at: Date.now(), ...data });
+                try {
+                    if (typeof fetch === 'function') {
+                        void fetch(DIAG_ROUTE, {
+                            method: 'POST', cache: 'no-store', credentials: 'same-origin',
+                            headers: { 'content-type': 'application/json' },
+                            body: text,
+                        }).catch(() => undefined);
+                    }
+                }
+                catch { /* 忽略 */ }
+                try {
+                    if (mountReady !== null && ctxRef !== null) {
+                        void Promise.resolve(mountReady)
+                            .then(() => ctxRef === null ? false : invokeRemote('reportClientDiag', text))
+                            .catch(() => undefined);
+                    }
+                }
+                catch { /* 忽略 */ }
+            }
+            catch { /* 诊断永远不能影响插件主流程 */ }
+        }
         function clampPercent(value) {
             return Math.max(0, Math.min(100, value));
         }
@@ -588,6 +626,39 @@ moduleLoader.load({
             const bailianIds = useBailianProviderIds();
             const bailianActive = isBailianProvider(currentProvider, bailianIds);
             const { state, refresh } = useMeter(bailianActive);
+            useEffect(() => {
+                reportDiag('meter-state', {
+                    providerDom: readDomProvider(),
+                    provider: currentProvider,
+                    bailianIds,
+                    bailianActive,
+                    phase: state.phase,
+                });
+            }, [currentProvider, bailianActive, bailianIds.join(','), state.phase]);
+            useEffect(() => {
+                const snapshot = () => {
+                    try {
+                        const labels = Array.from(document.querySelectorAll('[data-provider-id]')).map((el) => el.getAttribute('data-provider-id'));
+                        const menuButtons = Array.from(document.querySelectorAll('button[aria-haspopup="menu"]')).map((el) => { var _a; var _b; return (_b = (_a = el.textContent) === null || _a === void 0 ? void 0 : _a.slice(0, 40)) !== null && _b !== void 0 ? _b : ''; });
+                        const overlay = document.querySelector('[data-slot="shell.overlay"]');
+                        reportDiag('dom-snapshot', {
+                            labels, menuButtons,
+                            selectionFocus: document.querySelectorAll('[data-selection-focus]').length,
+                            composerCards: document.querySelectorAll('[data-composer-card]').length,
+                            overlayChildren: overlay ? overlay.children.length : -1,
+                            stylePresent: !!document.getElementById('dsh-bailian-meter-style'),
+                            viewport: [window.innerWidth, window.innerHeight],
+                        });
+                    }
+                    catch (error) {
+                        reportDiag('dom-snapshot-error', { message: error instanceof Error ? error.message : String(error) });
+                    }
+                };
+                snapshot();
+                const t1 = window.setTimeout(snapshot, 1500);
+                const t2 = window.setTimeout(snapshot, 5000);
+                return () => { window.clearTimeout(t1); window.clearTimeout(t2); };
+            }, []);
             const [open, setOpen] = useState(false);
             const [uid] = useState(() => ++instanceSeed);
             const [now, setNow] = useState(() => Date.now());
@@ -1000,17 +1071,64 @@ moduleLoader.load({
   .bm-popover, .bm-ring__spin, .bm-status--loading .bm-status__dot, .bm-skeleton__caption, .bm-skeleton__number, .bm-skeleton__bar, .bm-skeleton__details span, .bm-icon--spin { animation: none; }
 }
 `;
-        return {
-            inject: ['slots', 'remote'],
-            apply(ctx) {
+        const ReactAny = React;
+        class MeterBoundary extends ReactAny.Component {
+            constructor() {
+                super(...arguments);
+                this.state = { failed: false };
+            }
+            static getDerivedStateFromError() { return { failed: true }; }
+            componentDidCatch(error, info) {
                 var _a;
+                const componentStack = info && typeof info === 'object' && 'componentStack' in info ? String(info.componentStack) : '';
+                reportDiag('render-error', {
+                    error: error instanceof Error ? ((_a = error.stack) !== null && _a !== void 0 ? _a : error.message) : String(error),
+                    componentStack: componentStack.slice(0, 1500),
+                });
+            }
+            render() {
+                if (this.state.failed)
+                    return null;
+                return this.props.children;
+            }
+        }
+        return {
+            inject: ['slots', 'remote', 'uiSession', 'modelDirectories'],
+            apply(ctx) {
+                var _a, _b, _c, _d, _e;
                 ctxRef = ctx;
-                mountReady = Promise.resolve().then(() => ctx.remote.$mount(REMOTE)).catch(() => undefined);
-                ctx.effect(() => () => { ctxRef = null; });
-                const slots = (_a = ctx.get('slots')) !== null && _a !== void 0 ? _a : ctx.slots;
+                mountReady = Promise.resolve().then(() => ctx.remote.$mount(REMOTE)).then((value) => {
+                    reportDiag('remote-mounted', { ok: true });
+                    return value;
+                }).catch((error) => {
+                    reportDiag('remote-mount-failed', { message: error instanceof Error ? error.message : String(error) });
+                    return undefined;
+                });
+                const onWindowError = (event) => {
+                    reportDiag('window-error', { message: event.message, filename: event.filename, line: event.lineno, column: event.colno, stack: event.error instanceof Error ? event.error.stack : undefined });
+                };
+                const onUnhandled = (event) => {
+                    var _a;
+                    const reason = event.reason;
+                    reportDiag('unhandled-rejection', { reason: reason instanceof Error ? ((_a = reason.stack) !== null && _a !== void 0 ? _a : reason.message) : String(reason) });
+                };
+                window.addEventListener('error', onWindowError);
+                window.addEventListener('unhandledrejection', onUnhandled);
+                reportDiag('apply', {
+                    slots: !!((_a = ctx.get('slots')) !== null && _a !== void 0 ? _a : ctx.slots),
+                    uiSession: !!((_b = ctx.get('uiSession')) !== null && _b !== void 0 ? _b : ctx.uiSession),
+                    modelDirectories: !!((_c = ctx.get('modelDirectories')) !== null && _c !== void 0 ? _c : ctx.modelDirectories),
+                    remoteService: !!((_d = ctx.get('remote.bailianMeter')) !== null && _d !== void 0 ? _d : ctx.remote),
+                });
+                ctx.effect(() => () => {
+                    window.removeEventListener('error', onWindowError);
+                    window.removeEventListener('unhandledrejection', onUnhandled);
+                    ctxRef = null;
+                });
+                const slots = (_e = ctx.get('slots')) !== null && _e !== void 0 ? _e : ctx.slots;
                 if (slots !== undefined) {
                     // shell.overlay 是 DSH 官方提供给插件的全窗口常驻浮层插槽，不受 composer.dock 的 variant === 'composer' 条件限制。
-                    ctx.effect(() => slots.inject('shell.overlay', () => slots.register({ name: 'shell.overlay', id: 'bailian-meter', order: 50 }, function BailianMeter() { return h(Meter); })), 'bailian-meter: shell overlay');
+                    ctx.effect(() => slots.inject('shell.overlay', () => slots.register({ name: 'shell.overlay', id: 'bailian-meter', order: 50 }, function BailianMeter() { return h(MeterBoundary, null, h(Meter)); })), 'bailian-meter: shell overlay');
                 }
                 ctx.effect(() => {
                     if (typeof document === 'undefined')

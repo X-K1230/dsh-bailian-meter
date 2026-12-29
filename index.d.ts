@@ -39,6 +39,9 @@ export declare class BailianMeterGateway extends TypertRemoteService {
     private readonly desktop;
     constructor(ctx: Context, config?: MeterConfig);
     private handleDesktopHttp;
+    private writeClientDiag;
+    reportClientDiag(payload: string): boolean;
+    private handleDiagHttp;
     providerIds(): Promise<ProviderList>;
     private collectProviderIds;
     read(): Promise<MeterPayload>;
