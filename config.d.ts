@@ -3,6 +3,8 @@ export declare const SUBSCRIPTION_PAGE = "https://bailian.console.aliyun.com/cn-
 /** 首次查询可能要等 CLI 自动续期控制台会话，留足两分钟以上。 */
 export declare const DEFAULT_TIMEOUT_MS = 180000;
 export declare const DEFAULT_CACHE_MS = 60000;
+/** 按常见命名兜底识别百炼/Token Plan 供应商，用于配置读取不可用时的降级判断。 */
+export declare function looksLikeBailianProviderId(id: unknown): boolean;
 /** 这个 baseURL 是不是百炼 Token Plan 的套餐端点。 */
 export declare function isTokenPlanBaseUrl(url: unknown): url is string;
 /** 从一个 Config 形状的对象里挑出指向百炼套餐端点的 provider id。 */

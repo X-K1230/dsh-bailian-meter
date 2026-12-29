@@ -16,7 +16,24 @@ test("客户端产物保留 DSH 可执行脚本格式，不生成 ESM 模块标�
   assert.doesNotMatch(code, /innerHeight - 44/);
   assert.match(code, /height: 24px/);
   assert.match(code, /BADGE_H = 24/);
+  assert.match(code, /desktop-mode/);
+  assert.match(code, /data-provider-id/);
+  assert.match(code, /isBailianProvider/);
+  assert.match(code, /桌面模式/);
   assert.doesNotMatch(code, /^\s*(?:import|export)\b/m);
+});
+
+test("桌面模式辅助文件随包发布，Host 可由路径启动 Electron helper", () => {
+  const pkg = JSON.parse(readFileSync(root("package.json"), "utf8")) as { files: string[] };
+  assert.ok(pkg.files.some((pattern) => pattern.startsWith("desktop-helper/")), "files 应包含 desktop-helper");
+  for (const file of ["desktop-helper/main.js", "desktop-helper/preload.js", "desktop-helper/index.html", "desktop-helper/package.json"]) {
+    assert.ok(existsSync(root(file)), `缺少桌面模式文件：${file}`);
+  }
+  const helper = readFileSync(root("desktop-helper/main.js"), "utf8");
+  assert.match(helper, /alwaysOnTop: true/);
+  assert.match(helper, /transparent: true/);
+  assert.match(helper, /preload\.js/);
+  assert.match(helper, /index\.html/);
 });
 
 test("engines.dsh 声明适配 DSH 0.4.0-rc.1", () => {

@@ -7,6 +7,7 @@ moduleLoader.load({
         const h = React.createElement;
         const { useState, useEffect, useLayoutEffect, useRef, useCallback } = React;
         const PACKAGE = '@x-k1230/dsh-bailian-meter';
+        const DESKTOP_ROUTE = '/dsh-bailian-meter-4b7d/desktop-mode';
         const POLL_MS = 600000;
         const RING_RADIUS = 8.4;
         const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
@@ -64,6 +65,178 @@ moduleLoader.load({
         }
         function pad2(value) {
             return String(value).padStart(2, '0');
+        }
+        function looksLikeBailianProvider(id) {
+            const value = id.trim().toLowerCase();
+            if (!value)
+                return false;
+            return /(^|[-_.])(bailian|dashscope|aliyun|aliyuncs|token-plan|tokenplan)([-_.]|$)/.test(value)
+                || value.startsWith('qwen-token-plan');
+        }
+        function isBailianProvider(provider, configuredIds) {
+            if (provider === null || provider === '')
+                return false;
+            return configuredIds.includes(provider) || looksLikeBailianProvider(provider);
+        }
+        function readDomProvider() {
+            if (typeof document === 'undefined')
+                return null;
+            const el = document.querySelector('[data-selection-focus] [data-provider-id], [data-selection-focus][data-provider-id]');
+            const id = el && el.getAttribute('data-provider-id');
+            return id && id.trim() ? id.trim() : null;
+        }
+        // 当前会话选中的模型供应商。优先读 uiSession 当前绑定的 modelSelection 投影或 modelDirectories 快照；
+        // 读不到时退回模型选择按钮上的 data-provider-id。
+        function useCurrentProvider() {
+            const [provider, setProvider] = useState(() => readDomProvider());
+            useEffect(() => {
+                let unsubUi = null;
+                let unsubSelected = null;
+                let currentSelectedStore = null;
+                const sync = () => {
+                    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o;
+                    var _p, _q;
+                    let next = null;
+                    try {
+                        const ui = (ctxRef === null ? undefined : ctxRef.get('uiSession'));
+                        const value = (_a = ui === null || ui === void 0 ? void 0 : ui.current) === null || _a === void 0 ? void 0 : _a.value;
+                        const sessionId = value === null || value === void 0 ? void 0 : value.key;
+                        if (value !== undefined && typeof sessionId === 'string' && sessionId !== '') {
+                            let face;
+                            try {
+                                face = (_p = (_c = (_b = value.keyedHooks) === null || _b === void 0 ? void 0 : _b.projection) === null || _c === void 0 ? void 0 : _c.call(_b, 'modelSelection')) !== null && _p !== void 0 ? _p : (_g = (_f = (_e = (_d = value.hooks) === null || _d === void 0 ? void 0 : _d.session) === null || _e === void 0 ? void 0 : _e.projections) === null || _f === void 0 ? void 0 : _f.faceOf) === null || _g === void 0 ? void 0 : _g.call(_f, 'modelSelection');
+                            }
+                            catch {
+                                face = undefined;
+                            }
+                            if (face !== undefined) {
+                                if (face !== currentSelectedStore) {
+                                    unsubSelected === null || unsubSelected === void 0 ? void 0 : unsubSelected();
+                                    currentSelectedStore = face;
+                                    if (typeof face.subscribe === 'function')
+                                        unsubSelected = face.subscribe(sync);
+                                }
+                                const projection = (_h = face.getSnapshot) === null || _h === void 0 ? void 0 : _h.call(face);
+                                const chosen = (_q = (_j = projection === null || projection === void 0 ? void 0 : projection.next) === null || _j === void 0 ? void 0 : _j.provider) !== null && _q !== void 0 ? _q : (_k = projection === null || projection === void 0 ? void 0 : projection.lastUsed) === null || _k === void 0 ? void 0 : _k.provider;
+                                if (typeof chosen === 'string' && chosen !== '')
+                                    next = chosen;
+                            }
+                        }
+                        if (next === null) {
+                            const directories = (ctxRef === null ? undefined : ctxRef.get('modelDirectories'));
+                            if (typeof sessionId === 'string' && directories && typeof directories.directoryFor === 'function') {
+                                const store = (_l = directories.directoryFor(sessionId)) === null || _l === void 0 ? void 0 : _l.store;
+                                const current = (_m = store === null || store === void 0 ? void 0 : store.getSnapshot) === null || _m === void 0 ? void 0 : _m.call(store);
+                                if (typeof ((_o = current === null || current === void 0 ? void 0 : current.current) === null || _o === void 0 ? void 0 : _o.provider) === 'string' && current.current.provider !== '')
+                                    next = current.current.provider;
+                            }
+                        }
+                    }
+                    catch {
+                        next = null;
+                    }
+                    if (next === null)
+                        next = readDomProvider();
+                    setProvider(previous => previous === next ? previous : next);
+                };
+                try {
+                    const ui = (ctxRef === null ? undefined : ctxRef.get('uiSession'));
+                    if ((ui === null || ui === void 0 ? void 0 : ui.current) && typeof ui.current.subscribe === 'function') {
+                        unsubUi = ui.current.subscribe(sync);
+                    }
+                }
+                catch { /* 服务不可用时只靠 DOM 与定时轮询 */ }
+                sync();
+                const timer = window.setInterval(sync, 800);
+                return () => {
+                    unsubUi === null || unsubUi === void 0 ? void 0 : unsubUi();
+                    unsubSelected === null || unsubSelected === void 0 ? void 0 : unsubSelected();
+                    window.clearInterval(timer);
+                };
+            }, []);
+            return provider;
+        }
+        function useBailianProviderIds() {
+            const [ids, setIds] = useState([]);
+            useEffect(() => {
+                let live = true;
+                void (async () => {
+                    for (let attempt = 0; attempt < 4 && live; attempt += 1) {
+                        try {
+                            const list = await invokeRemote('providerIds');
+                            if (live) {
+                                setIds(Array.isArray(list === null || list === void 0 ? void 0 : list.ids) ? list.ids.filter((id) => typeof id === 'string' && id !== '') : []);
+                            }
+                            return;
+                        }
+                        catch {
+                            if (attempt < 3)
+                                await new Promise(resolve => setTimeout(resolve, 600 * (attempt + 1)));
+                        }
+                    }
+                })();
+                return () => { live = false; };
+            }, []);
+            return ids;
+        }
+        function useDesktopMode() {
+            const [state, setState] = useState(null);
+            const [busy, setBusy] = useState(false);
+            const [error, setError] = useState(null);
+            const load = useCallback(() => {
+                if (typeof fetch !== 'function')
+                    return;
+                fetch(DESKTOP_ROUTE, { cache: 'no-store', credentials: 'same-origin' })
+                    .then(async (response) => {
+                    const body = await response.json().catch(() => ({}));
+                    if (response.ok)
+                        setState(body);
+                })
+                    .catch(() => { });
+            }, []);
+            useEffect(() => {
+                load();
+                const timer = window.setInterval(load, 8000);
+                return () => window.clearInterval(timer);
+            }, [load]);
+            const toggle = useCallback((enabled) => {
+                if (typeof fetch !== 'function')
+                    return;
+                setBusy(true);
+                setError(null);
+                fetch(DESKTOP_ROUTE, {
+                    method: 'POST', cache: 'no-store', credentials: 'same-origin',
+                    headers: { 'content-type': 'application/json' },
+                    body: JSON.stringify({ enabled }),
+                })
+                    .then(async (response) => {
+                    const body = await response.json().catch(() => ({}));
+                    setState(body);
+                    if (!response.ok || body.ok === false) {
+                        setError(typeof body.reason === 'string' && body.reason !== '' ? body.reason : `桌面模式设置失败（HTTP ${response.status}）`);
+                    }
+                })
+                    .catch((err) => setError(err instanceof Error ? err.message : String(err)))
+                    .finally(() => setBusy(false));
+            }, []);
+            return { state, busy, error, toggle };
+        }
+        function DesktopModeControl() {
+            const desktop = useDesktopMode();
+            const state = desktop.state;
+            const enabled = state !== null && state.enabled === true && state.running !== false;
+            const available = state === null || state.available !== false;
+            const note = enabled
+                ? '桌面悬浮胶囊已开启，会一直显示在桌面；可拖动，右键刷新或关闭'
+                : available
+                    ? '开启后在桌面常驻显示月额度胶囊，即使 DSH 最小化或隐藏也会一直显示'
+                    : ((state === null || state === void 0 ? void 0 : state.reason) || '本机未找到 Electron 运行时');
+            return h('div', { className: 'bm-desktop' }, h('div', { className: 'bm-desktop__copy' }, h('div', { className: 'bm-desktop__title' }, '桌面模式'), h('div', { className: 'bm-desktop__hint' }, note), desktop.error ? h('div', { className: 'bm-desktop__error', role: 'alert' }, desktop.error) : null), h('button', {
+                type: 'button', role: 'switch', className: 'bm-switch' + (enabled ? ' bm-switch--on' : ''),
+                'aria-checked': enabled ? 'true' : 'false', 'aria-label': '桌面模式',
+                disabled: desktop.busy || state === null,
+                onClick: () => { desktop.toggle(!enabled); },
+            }, h('span', { className: 'bm-switch__thumb', 'aria-hidden': 'true' })));
         }
         // 卡片通过 portal 挂到 body，按视口坐标定位，不再受输入区 stacking context 限制。
         function popoverGeometry(triggerRect, viewport, naturalHeight) {
@@ -230,7 +403,7 @@ moduleLoader.load({
             }
             return ('value' in envelope ? envelope.value : result);
         }
-        function useMeter() {
+        function useMeter(enabled) {
             const [state, setState] = useState({ phase: 'loading', pending: true, payload: null, message: null });
             const stateRef = useRef(state);
             stateRef.current = state;
@@ -272,10 +445,14 @@ moduleLoader.load({
                 }
             }, []);
             useEffect(() => {
+                if (!enabled)
+                    return undefined;
                 load('read');
                 return () => { sequence.current += 1; };
-            }, [load]);
+            }, [enabled, load]);
             useEffect(() => {
+                if (!enabled)
+                    return undefined;
                 const timer = setInterval(() => {
                     if (typeof document !== 'undefined' && document.hidden)
                         return;
@@ -284,12 +461,12 @@ moduleLoader.load({
                     load('read');
                 }, POLL_MS);
                 return () => clearInterval(timer);
-            }, [load]);
+            }, [enabled, load]);
             const refresh = useCallback(() => {
-                if (stateRef.current.pending)
+                if (!enabled || stateRef.current.pending)
                     return;
                 load('refresh');
-            }, [load]);
+            }, [enabled, load]);
             return { state, refresh };
         }
         function Spark({ size = 16 }) {
@@ -369,10 +546,13 @@ moduleLoader.load({
                         className: 'bm-progress', role: 'progressbar', 'aria-label': '百炼月额度已使用比例',
                         'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(view.percent * 10) / 10,
                         'aria-valuetext': `已使用 ${formatPercent(view.percent)}%，剩余 ${formatPercent(view.remaining)}%`,
-                    }, h('span', { className: 'bm-progress__fill', style: { width: `${view.percent}%` } })), h('div', { className: 'bm-progress__scale', 'aria-hidden': 'true' }, h('span', null, '0%'), h('span', null, '100%')), h('div', { className: 'bm-facts' }, h('div', { className: 'bm-fact' }, h('span', { className: 'bm-fact__label' }, '重置时间'), h('strong', { className: 'bm-fact__value' }, view.resetInfo.relative), h('span', { className: 'bm-fact__meta' }, view.resetInfo.absolute)), h('div', { className: 'bm-fact bm-fact--second' }, h('span', { className: 'bm-fact__label' }, '数据更新'), h('strong', { className: 'bm-fact__value' }, view.updatedInfo.relative), h('span', { className: 'bm-fact__meta' }, view.updatedInfo.absolute))), view.stale && view.staleProblem ? h('div', { className: 'bm-inline-warning', role: 'status' }, h('span', { className: 'bm-inline-warning__mark', 'aria-hidden': 'true' }, 'i'), h('span', null, `${view.staleProblem.title}，当前显示最近一次成功读取的结果。`)) : null, h('div', { className: 'bm-footer' }, h('button', { type: 'button', className: 'bm-button bm-button--primary', onClick: onRefresh, disabled: view.pending }, h('span', { className: view.pending ? 'bm-icon--spin' : undefined }, h(RefreshIcon)), view.pending ? '正在刷新…' : '刷新额度'), view.link ? h('a', { className: 'bm-link', href: view.link, target: '_blank', rel: 'noreferrer noopener' }, '管理套餐', h('span', { 'aria-hidden': 'true' }, '↗')) : h('span', { className: 'bm-footer__note' }, '本机 CLI · 自动更新')))));
+                    }, h('span', { className: 'bm-progress__fill', style: { width: `${view.percent}%` } })), h('div', { className: 'bm-progress__scale', 'aria-hidden': 'true' }, h('span', null, '0%'), h('span', null, '100%')), h('div', { className: 'bm-facts' }, h('div', { className: 'bm-fact' }, h('span', { className: 'bm-fact__label' }, '重置时间'), h('strong', { className: 'bm-fact__value' }, view.resetInfo.relative), h('span', { className: 'bm-fact__meta' }, view.resetInfo.absolute)), h('div', { className: 'bm-fact bm-fact--second' }, h('span', { className: 'bm-fact__label' }, '数据更新'), h('strong', { className: 'bm-fact__value' }, view.updatedInfo.relative), h('span', { className: 'bm-fact__meta' }, view.updatedInfo.absolute))), view.stale && view.staleProblem ? h('div', { className: 'bm-inline-warning', role: 'status' }, h('span', { className: 'bm-inline-warning__mark', 'aria-hidden': 'true' }, 'i'), h('span', null, `${view.staleProblem.title}，当前显示最近一次成功读取的结果。`)) : null, h('div', { className: 'bm-footer' }, h('button', { type: 'button', className: 'bm-button bm-button--primary', onClick: onRefresh, disabled: view.pending }, h('span', { className: view.pending ? 'bm-icon--spin' : undefined }, h(RefreshIcon)), view.pending ? '正在刷新…' : '刷新额度'), view.link ? h('a', { className: 'bm-link', href: view.link, target: '_blank', rel: 'noreferrer noopener' }, '管理套餐', h('span', { 'aria-hidden': 'true' }, '↗')) : h('span', { className: 'bm-footer__note' }, '本机 CLI · 自动更新'))), h(DesktopModeControl)));
         }
         function Meter() {
-            const { state, refresh } = useMeter();
+            const currentProvider = useCurrentProvider();
+            const bailianIds = useBailianProviderIds();
+            const bailianActive = isBailianProvider(currentProvider, bailianIds);
+            const { state, refresh } = useMeter(bailianActive);
             const [open, setOpen] = useState(false);
             const [uid] = useState(() => ++instanceSeed);
             const [now, setNow] = useState(() => Date.now());
@@ -394,6 +574,12 @@ moduleLoader.load({
                 }
             }, []);
             useEffect(() => clearTimers, [clearTimers]);
+            useEffect(() => {
+                if (bailianActive)
+                    return;
+                clearTimers();
+                setOpen(false);
+            }, [bailianActive, clearTimers]);
             useLayoutEffect(() => {
                 if (!open)
                     return undefined;
@@ -628,6 +814,8 @@ moduleLoader.load({
                     ? { position: 'fixed', right: `${dockPos.right}px`, top: `${dockPos.top}px`, bottom: 'auto', zIndex: 900, pointerEvents: 'none' }
                     : { position: 'fixed', right: `${dockPos.right}px`, bottom: '4px', zIndex: 900, pointerEvents: 'none' },
             }, badge);
+            if (!bailianActive)
+                return null;
             return typeof document !== 'undefined'
                 ? createPortal(h(React.Fragment, null, positionedBadge, card), document.body)
                 : h(React.Fragment, null, positionedBadge, card);
@@ -735,6 +923,17 @@ moduleLoader.load({
 .bm-link:hover { color: #733825; }
 .bm-link:hover span { transform: translate(1px, -1px); }
 .bm-footer__note { color: #8b786b; font-size: 10px; letter-spacing: 0.02em; }
+.bm-desktop { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 13px; padding-top: 12px; border-top: 1px solid #eee3d8; }
+.bm-desktop__copy { min-width: 0; }
+.bm-desktop__title { color: #47372d; font-size: 12px; font-weight: 650; line-height: 1.3; }
+.bm-desktop__hint { margin-top: 2px; color: #8b786b; font-size: 10px; line-height: 1.45; }
+.bm-desktop__error { margin-top: 3px; color: #9a4d36; font-size: 10px; line-height: 1.45; overflow-wrap: anywhere; }
+.bm-switch { position: relative; flex: 0 0 auto; box-sizing: border-box; width: 36px; height: 20px; padding: 2px; border: 0; border-radius: 999px; background: #d9cbbf; cursor: pointer; transition: background-color 160ms ease; }
+.bm-switch--on { background: #d16849; }
+.bm-switch:disabled { opacity: 0.6; cursor: default; }
+.bm-switch:focus-visible { outline: 2px solid #b35f45; outline-offset: 2px; }
+.bm-switch__thumb { display: block; width: 16px; height: 16px; border-radius: 50%; background: #fffaf4; box-shadow: 0 1px 3px rgba(62, 38, 23, 0.3); transition: transform 160ms ease; }
+.bm-switch--on .bm-switch__thumb { transform: translateX(16px); }
 .bm-loading-copy { margin: 16px 0 0; color: #7e6d61; font-size: 11px; text-align: center; }
 .bm-skeleton { margin-top: 25px; }
 .bm-skeleton__caption { width: 66px; height: 9px; border-radius: 6px; background: #ece1d5; }
@@ -756,7 +955,7 @@ moduleLoader.load({
 @keyframes bm-breathe { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
 @keyframes bm-shimmer { 0% { background-position: 120% 0; } 100% { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .bm-badge, .bm-progress__fill, .bm-ring__fill, .bm-link span { transition: none; }
+  .bm-badge, .bm-progress__fill, .bm-ring__fill, .bm-link span, .bm-switch, .bm-switch__thumb { transition: none; }
   .bm-popover, .bm-ring__spin, .bm-status--loading .bm-status__dot, .bm-skeleton__caption, .bm-skeleton__number, .bm-skeleton__bar, .bm-skeleton__details span, .bm-icon--spin { animation: none; }
 }
 `;

@@ -6,31 +6,38 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     timeoutMs: z<number, number, "defined">;
     cacheMs: z<number, number, "defined">;
     providerIds: z<string[], string[], "defined">;
+    electronPath: z<string, string, "defined">;
 }>>, Schemastery.ObjectT<NoInfer<{
     timeoutMs: z<number, number, "defined">;
     cacheMs: z<number, number, "defined">;
     providerIds: z<string[], string[], "defined">;
+    electronPath: z<string, string, "defined">;
 }>>, "plain">;
 export interface MeterConfig {
     timeoutMs?: number;
     cacheMs?: number;
     providerIds?: string[];
+    electronPath?: string;
 }
 export declare class BailianMeterGateway extends TypertRemoteService {
     static Config: z<Schemastery.ObjectS<NoInfer<{
         timeoutMs: z<number, number, "defined">;
         cacheMs: z<number, number, "defined">;
         providerIds: z<string[], string[], "defined">;
+        electronPath: z<string, string, "defined">;
     }>>, Schemastery.ObjectT<NoInfer<{
         timeoutMs: z<number, number, "defined">;
         cacheMs: z<number, number, "defined">;
         providerIds: z<string[], string[], "defined">;
+        electronPath: z<string, string, "defined">;
     }>>, "plain">;
     private readonly config;
     private cache;
     private inflight;
     private idsCache;
+    private readonly desktop;
     constructor(ctx: Context, config?: MeterConfig);
+    private handleDesktopHttp;
     providerIds(): Promise<ProviderList>;
     private collectProviderIds;
     read(): Promise<MeterPayload>;

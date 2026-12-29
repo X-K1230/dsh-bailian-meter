@@ -1,6 +1,6 @@
 # dsh-bailian-meter
 
-把阿里云百炼 **Token Plan 月额度** 固定在 DeepSeek Harness 模型栏下方右侧的胶囊上展示，右边缘与输入框对齐。本插件用一枚克制的奶油纸色胶囊和一张暖调月额度卡展示额度，视觉上借鉴了 Claude 的设计语言。这是一个个人维护的独立第三方项目，与 Anthropic、阿里云没有关联。
+把阿里云百炼 **Token Plan 月额度** 用克制的奶油纸色胶囊展示出来：在会话中，**仅当当前模型使用的是百炼供应商**时，胶囊出现在模型栏下方右侧，右边缘与输入框对齐；开启**桌面模式**后，桌面上还会常驻一枚透明置顶的悬浮胶囊，即使 DSH 最小化也一直在桌面显示。视觉上借鉴了 Claude 的设计语言。这是一个个人维护的独立第三方项目，与 Anthropic、阿里云没有关联。
 
 > **使用前请先安装并登录百炼 CLI。** 本插件不包含 CLI，额度由本机 `bailian-cli` 读取。还没安装的话，请先完成下方「安装并登录百炼 CLI」，再安装本插件。
 
@@ -23,11 +23,15 @@
 
 ## 功能
 
-- 模型栏下方右侧常驻：月已用百分比环和紧凑数值，悬停或点击向上展开详情卡。
-- 悬停 / 点击详情卡：本月已使用、剩余、进度条、多少天后重置、具体重置日期、上次更新时间。
-- 点击刷新：绕过缓存重新调用 `bl`，成功后更新；失败保留旧值并显示温和的提示。
-- 后续自动读取：每 10 分钟一次；手动刷新会把缓存重新填好。
-- 账号级月额度：读取的是本机百炼 CLI 登录账号的 Token Plan 月额度，与当前会话选用哪个供应商无关。任何会话的输入框下方都会显示这枚胶囊，方便随时查看。
+- **按百炼供应商显示**：只有当前会话选中的模型供应商是百炼（按 `config` 中供应商的 `baseURL` 匹配百炼/Token Plan 官方域名，配合常见 `bailian`/`dashscope`/`token-plan` 命名与配置里的 `providerIds` 兜底识别）时，模型栏下方右侧才显示胶囊。切换到 DeepSeek 官方账号或其他供应商时会自动收起，并暂停后台轮询；切回百炼供应商后立即恢复。
+- **桌面模式（桌面常驻小窗）**：详情卡底部有「桌面模式」开关。开启后会在电脑桌面右下角拉起一枚**透明、无边框、始终置顶**的小胶囊（146×44 逻辑像素），一直显示在桌面，不随 DSH 窗口最小化、切换供应商或切到后台而消失。
+  - **拖动与位置记忆**：按住桌面胶囊可拖到桌面任意位置，下次开启会记住上次的位置。
+  - **右键菜单**：右键桌面胶囊可「刷新额度」或「关闭桌面模式」。
+  - **开关持久化**：桌面模式开启状态会保存在 `$DSH_HOME/storages/dsh-bailian-meter-desktop.json`，重启或热重载插件后会自动恢复，直到你手动关闭。
+  - **轻量本机通信**：桌面小窗由独立的 Electron 子进程渲染，只通过 `127.0.0.1` 随机端口与临时令牌跟 DSH Host 交换额度数据和右键指令，不监听外部地址；DSH 关闭后小窗会自动退出。
+- 悬停 / 点击详情卡：本月已使用、剩余、进度条、多少天后重置、具体重置日期、上次更新时间，以及「桌面模式」开关。
+- 点击刷新：绕过缓存重新调用 `bl`，成功后同步更新界面与桌面小窗；失败保留旧值并显示温和的提示。
+- 自动读取：界面与桌面模式每 10 分钟各同步一次；手动刷新会立即更新缓存。
 - 只读月额度。没有独立的登录窗口，也不保存 API Key、访问令牌或 Cookie；登录、续期和凭据存储全部交给本机 `bailian-cli`。
 - 离线错误区分登录过期、找不到 CLI、超时、没有月用量数据等情况。读取的是额度；**组件不消耗模型 Token 额度**，但查询需要本机 CLI 已登录且网络可用。
 
@@ -39,6 +43,7 @@
 | Node.js | `>=18`。 |
 | 百炼 CLI | **必须安装并登录。** 本机 `PATH` 中可运行 `bl`，账号已开通 Token Plan。当前实现按 `bailian-cli` 2.24.0 的 `bl usage token-plan --output json --quiet` 输出解析，安装方法见下。 |
 | 账号 | 本机 `bl` 已登录的百炼账号已开通 Token Plan。 |
+| Electron（仅桌面模式需要） | 优先使用 `electronPath` 配置、`DSH_METER_ELECTRON_PATH` 环境变量，或 `$DSH_HOME/electron/electron.exe`（若安装过 dsh-pet 桌宠，该路径下已有现成的 Electron，开箱即用）。 |
 
 ## 安装
 
@@ -75,14 +80,14 @@ bl usage token-plan --output json --quiet
 在 DSH 的插件管理中通过 Git URL 安装本仓库，例如：
 
 ```text
-github:X-K1230/dsh-bailian-meter#v0.2.9
+github:X-K1230/dsh-bailian-meter#v0.3.0
 ```
 
 或直接使用仓库的 HTTPS 地址。仅发布到 GitHub，没有发布到 npm；包名带个人 scope 是为了让来源清楚，不是要求从 npm 注册表安装。
 
 ### 3. 确认组件出现
 
-安装并启用后，重启 DSH 或刷新页面（`Ctrl + R`），让客户端 bundle 生效。模型栏下方右侧应出现奶油纸色胶囊；若没有，先在普通终端运行 `bl usage token-plan --output json --quiet` 确认能返回额度，再查看 DSH 插件状态或日志。
+安装并启用后，重启 DSH 或刷新页面（`Ctrl + R`），让客户端 bundle 生效。当当前会话模型来自百炼供应商时，模型栏下方右侧会出现奶油纸色胶囊；切到非百炼供应商时胶囊会自动隐藏。若没有显示，先确认当前会话的模型供应商属于百炼，再在普通终端运行 `bl usage token-plan --output json --quiet` 确认能返回额度，最后查看 DSH 插件状态或日志。
 
 组件按插件生命周期注入样式与 dock 项，停用或热重载后会移除自己的 `<style>` 与挂载点，不会留下全局 CSS 污染。
 
@@ -94,14 +99,16 @@ bundle 默认配置已经对应大多数用户；通常只需确认 CLI 能查�
 | --- | --- | --- |
 | `timeoutMs` | `180000` | 单次 `bl` 子进程最长等待毫秒数。过期后续期可能需要几十秒，因此默认给足时间。 |
 | `cacheMs` | `60000` | 自动读取的缓存时长（毫秒）；手动刷新会跳过缓存。 |
-| `providerIds` | `[]` | 预留配置项；当前组件展示账号级月额度，所有会话均显示。 |
+| `providerIds` | `[]` | 额外显式指定哪些供应商 id 视为百炼供应商（例如自定义名称如 `my-plan` 不在默认规则里时使用）。 |
+| `electronPath` | `""` | 桌面模式使用的 `electron.exe` 绝对路径；留空按上文顺序自动查找。 |
 
 ## 数据从哪里来
 
 ```text
-React dock（仅展示）
+React（模型栏下方胶囊，仅当前供应商为百炼时挂载显示）
    ↓ bailianMeter.read / refresh / providerIds
 DSH Host：BailianMeterGateway（缓存与去重）
+   ├─→ 桌面模式 DesktopManager → Electron 透明置顶小窗（仅开启桌面模式时运行，不受当前会话供应商影响）
    ↓ queryTokenPlanUsage
 本机 bailian-cli：bl usage token-plan --output json --quiet
    ↓ stdout 的 per1MonthPercentage / per1MonthResetTime
@@ -143,13 +150,14 @@ npm run check
 | 文件 | 职责 |
 | --- | --- |
 | `src/client.ts` | 手写 lazy-CJS 浏览器端的 TypeScript 源码；单独编译为 `client.js`，保留 React 运行时注入方式，负责额度环、胶囊、卡片、可访问交互、样式与状态展示。 |
-| `src/index.ts` / `src/typert.host.ts` / `src/protocol.ts` | Host 缓存、去重、供应商识别、远程调用契约，以及两端共享的传输数据类型。 |
+| `src/index.ts` / `src/typert.host.ts` / `src/protocol.ts` | Host 缓存、去重、供应商识别、桌面模式 HTTP 开关路由、远程调用契约，以及两端共享的传输数据类型。 |
+| `src/desktop.ts` / `src/desktop-helper/` | 桌面模式管理器（持久化开关、Electron 进程生命周期、`127.0.0.1` 临时桥）与 Electron 透明置顶小窗。 |
 | `src/cli.ts` / `src/normalize.ts` / `src/config.ts` | 本机 CLI 适配、输出归一化、常量与供应商识别。 |
 | 根目录 `*.js` / `*.d.ts` | `tsc` 生成的运行时脚本与 Host 类型声明；保留 DSH 直接加载的根入口，随仓库发布，不手工编辑。 |
 | `cordis.patch.yml` / `package.json` | bundle 注册、DSH client 与引擎声明。 |
 | `locale/*.json` / `icon.svg` | 插件目录中的中英文描述与原创环星图标。 |
 
-验证范围（`v0.2.3`）：适配 DSH `0.4.0-rc.1`，更新 `engines.dsh` 与 peer 依赖，Typert 清单通过 DSH 0.4 自带 `typert-loader` 的 `validateTypertManifest` 校验。修复 Windows 下未安装 `bl` 时 `cmd.exe` 返回退出码 `9009`（“不是内部或外部命令”）被误报为普通查询失败的问题，现在会正确提示「请先安装并登录百炼 CLI」。修正样式与 dock 插槽的生命周期清理，确保停用或热重载时不残留。`npm run check` 通过三套严格类型检查与 13 项 Node 测试。此前版本已在 DSH `0.3.0-rc.3` 完成真实安装、展开与刷新验证；`v0.2.3` 已安装到运行中的 DSH `0.4.0-rc.1` 并处于 enabled / active，输入框下方胶囊实测读出「本月已使用 56.9%」。README 顶部使用的是真实组件与样式的独立外观预览，示例数据不是桌面截图。
+验证范围（`v0.3.0`）：`npm run check` 通过四套严格类型检查与 20 项 Node 测试（覆盖桌面模式开关持久化、无 Electron 降级、HTTP 桥鉴权与命令、进程退出恢复、百炼供应商 baseURL 与命名识别等）。桌面小窗已在本机用真实 Electron 45.5 验证：窗口正常常驻、`TOPMOST=True` 置顶、尺寸 146×44、渲染「57% 月额度」、背景透明，并由 Host 停止后正常退出。README 顶部使用的是真实组件与样式的独立外观预览，示例数据不是桌面截图。
 
 ## 鸣谢与许可
 

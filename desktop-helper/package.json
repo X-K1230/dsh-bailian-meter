@@ -1,0 +1,6 @@
+{
+  "name": "dsh-bailian-meter-desktop-helper",
+  "private": true,
+  "type": "commonjs",
+  "main": "main.js"
+}

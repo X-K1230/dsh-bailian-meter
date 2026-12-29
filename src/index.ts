@@ -1,5 +1,6 @@
 // Host 半：经由本机 bailian-cli 读取阿里云百炼 Token Plan 的月用量。
 // 认证、续期与凭据存储由 CLI 负责；插件只解析归一化后的月已用比例与重置时间。
+import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Context } from "@deepseek-ai/cordis";
 import z from "@deepseek-ai/schemastery";
 import { TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
@@ -11,6 +12,12 @@ import {
   tokenPlanIdsFromEditor,
   tokenPlanIdsFromForms,
 } from "./config.js";
+import {
+  DESKTOP_ROUTE,
+  DesktopManager,
+  isSameOriginRequest,
+  readJsonBody,
+} from "./desktop.js";
 import type { MeterPayload, ProviderList } from "./protocol.js";
 
 const PROVIDER_IDS_CACHE_MS = 60 * 1000;
@@ -19,12 +26,14 @@ export const Config = z.object({
   timeoutMs: z.number().default(DEFAULT_TIMEOUT_MS),
   cacheMs: z.number().default(DEFAULT_CACHE_MS),
   providerIds: z.array(z.string()).default([]),
+  electronPath: z.string().default(""),
 });
 
 export interface MeterConfig {
   timeoutMs?: number;
   cacheMs?: number;
   providerIds?: string[];
+  electronPath?: string;
 }
 
 interface Timed<T> {
@@ -46,10 +55,80 @@ export class BailianMeterGateway extends TypertRemoteService {
   private cache: { at: number; payload: MeterPayload } | null = null;
   private inflight: Promise<MeterPayload> | null = null;
   private idsCache: Timed<ProviderList> | null = null;
+  private readonly desktop: DesktopManager;
 
   constructor(ctx: Context, config: MeterConfig = {}) {
     super(ctx, "bailianMeter");
     this.config = config;
+    const logger = (ctx as unknown as { logger?: { warn?(message: string): void } }).logger;
+    this.desktop = new DesktopManager({
+      configuredElectronPath: config.electronPath,
+      refresh: () => this.refresh(),
+      getCached: () => this.cache?.payload ?? null,
+      logger: { warn: (message) => { try { logger?.warn?.(message); } catch { /* 日志失败不影响服务 */ } } },
+    });
+    this.ctx.effect(() => () => { this.desktop.dispose(); }, "dsh-bailian-meter: desktop window");
+    this.ctx.inject(["webServer"], (child: unknown) => {
+      const scope = child as {
+        webServer?: { register(route: { kind: "exact"; path: string; handler: (req: IncomingMessage, res: ServerResponse) => unknown }): () => void };
+        effect(callback: () => unknown, label?: string): unknown;
+      };
+      const server = scope.webServer;
+      if (!server) return;
+      scope.effect(() => server.register({
+        kind: "exact",
+        path: DESKTOP_ROUTE,
+        handler: (req, res) => { void this.handleDesktopHttp(req, res); },
+      }), "dsh-bailian-meter: desktop mode route");
+    });
+    void this.desktop.resume();
+  }
+
+  private async handleDesktopHttp(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const send = (status: number, payload: unknown, extra: Record<string, string> = {}): void => {
+      const body = JSON.stringify(payload);
+      res.writeHead(status, {
+        "content-type": "application/json; charset=utf-8",
+        "content-length": Buffer.byteLength(body),
+        "cache-control": "no-store",
+        ...extra,
+      });
+      res.end(body);
+    };
+    try {
+      if (!isSameOriginRequest(req.headers as Record<string, string | string[] | undefined>)) {
+        send(403, { ...this.desktop.state(), ok: false, reason: "forbidden-origin" });
+        return;
+      }
+      const method = req.method ?? "GET";
+      if (method === "GET") {
+        send(200, this.desktop.state());
+        return;
+      }
+      if (method !== "POST") {
+        send(405, { ...this.desktop.state(), ok: false, reason: "仅支持 GET 或 POST" }, { allow: "GET, POST" });
+        return;
+      }
+      let body: unknown;
+      try {
+        body = await readJsonBody(req);
+      } catch {
+        send(400, { ...this.desktop.state(), ok: false, reason: "请求体不是合法的 JSON" });
+        return;
+      }
+      const enabled = body !== null && typeof body === "object" ? (body as { enabled?: unknown }).enabled : undefined;
+      if (typeof enabled !== "boolean") {
+        send(400, { ...this.desktop.state(), ok: false, reason: "enabled 必须是布尔值" });
+        return;
+      }
+      send(200, await this.desktop.setEnabled(enabled));
+    } catch (error) {
+      send(500, {
+        ...this.desktop.state(),
+        ok: false,
+        reason: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   // provider id 由用户自定义，因此只按 profile 中的 baseURL 判断是否属于百炼套餐。
@@ -112,6 +191,7 @@ export class BailianMeterGateway extends TypertRemoteService {
     this.inflight = this.collect()
       .then((payload) => {
         this.cache = { at: Date.now(), payload };
+        this.desktop.publish(payload);
         return payload;
       })
       .finally(() => {

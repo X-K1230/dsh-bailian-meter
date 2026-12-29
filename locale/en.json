@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Bailian monthly meter",
-    "description": "A Claude-inspired Bailian Token Plan meter in warm paper tones and terracotta. Install and sign in to the local Bailian CLI (bailian-cli) first. Its compact composer-dock pill shows a monthly usage ring; hover or focus for a card with usage, remaining allowance, reset time, and update time, then click to refresh. Shows the monthly Token Plan allowance of the signed-in local Bailian CLI account across sessions."
+    "description": "A Claude-inspired Bailian Token Plan meter in warm paper tones and terracotta. Install and sign in to the local Bailian CLI (bailian-cli) first. Shows the pill below the composer only when the session uses a Bailian provider, and offers a desktop mode that keeps a transparent always-on-top capsule on your desktop."
   }
 }

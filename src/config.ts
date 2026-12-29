@@ -9,10 +9,19 @@ export const DEFAULT_CACHE_MS = 60000;
 
 // 百炼 Token Plan 的套餐专属端点：https://token-plan.<region>.maas.aliyuncs.com/...
 // 只认端点、不认名字：provider 的 id 是用户自己在「添加供应商」时随手写的。
-const TOKEN_PLAN_HOST = /^token-plan(\.[a-z0-9-]+)?\.maas\.aliyuncs\.com$/i;
+const TOKEN_PLAN_HOST = /^token-plan(?:\.[a-z0-9-]+)?\.maas\.aliyuncs\.com$|^dashscope(?:-intl)?(?:\.[a-z0-9-]+)?\.aliyuncs\.com$/i;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** 按常见命名兜底识别百炼/Token Plan 供应商，用于配置读取不可用时的降级判断。 */
+export function looksLikeBailianProviderId(id: unknown): boolean {
+  if (typeof id !== "string") return false;
+  const value = id.trim().toLowerCase();
+  if (!value) return false;
+  return /(^|[-_.])(bailian|dashscope|aliyun|aliyuncs|token-plan|tokenplan)([-_.]|$)/.test(value)
+    || value.startsWith("qwen-token-plan");
+}
 
 /** 这个 baseURL 是不是百炼 Token Plan 的套餐端点。 */
 export function isTokenPlanBaseUrl(url: unknown): url is string {
@@ -46,6 +55,9 @@ export function tokenPlanIdsFromEditor(rows: unknown): string[] {
   };
   for (const row of Array.isArray(rows) ? rows : []) {
     if (!isRecord(row)) continue;
+    const entry = isRecord(row.entry) ? row.entry : null;
+    const options = entry && isRecord(entry.options) ? entry.options : null;
+    push(tokenPlanIdsFromConfig(options ? options.config : undefined));
     push(tokenPlanIdsFromConfig(row.override));
     push(tokenPlanIdsFromConfig(row.inherited));
   }

@@ -2,11 +2,13 @@ import z from "@deepseek-ai/schemastery";
 import { TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
 import { queryTokenPlanUsage } from "./cli.js";
 import { DEFAULT_CACHE_MS, DEFAULT_TIMEOUT_MS, SUBSCRIPTION_PAGE, tokenPlanIdsFromEditor, tokenPlanIdsFromForms, } from "./config.js";
+import { DESKTOP_ROUTE, DesktopManager, isSameOriginRequest, readJsonBody, } from "./desktop.js";
 const PROVIDER_IDS_CACHE_MS = 60 * 1000;
 export const Config = z.object({
     timeoutMs: z.number().default(DEFAULT_TIMEOUT_MS),
     cacheMs: z.number().default(DEFAULT_CACHE_MS),
     providerIds: z.array(z.string()).default([]),
+    electronPath: z.string().default(""),
 });
 function numberOr(value, fallback) {
     return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
@@ -20,9 +22,81 @@ export class BailianMeterGateway extends TypertRemoteService {
     cache = null;
     inflight = null;
     idsCache = null;
+    desktop;
     constructor(ctx, config = {}) {
         super(ctx, "bailianMeter");
         this.config = config;
+        const logger = ctx.logger;
+        this.desktop = new DesktopManager({
+            configuredElectronPath: config.electronPath,
+            refresh: () => this.refresh(),
+            getCached: () => this.cache?.payload ?? null,
+            logger: { warn: (message) => { try {
+                    logger?.warn?.(message);
+                }
+                catch { /* 日志失败不影响服务 */ } } },
+        });
+        this.ctx.effect(() => () => { this.desktop.dispose(); }, "dsh-bailian-meter: desktop window");
+        this.ctx.inject(["webServer"], (child) => {
+            const scope = child;
+            const server = scope.webServer;
+            if (!server)
+                return;
+            scope.effect(() => server.register({
+                kind: "exact",
+                path: DESKTOP_ROUTE,
+                handler: (req, res) => { void this.handleDesktopHttp(req, res); },
+            }), "dsh-bailian-meter: desktop mode route");
+        });
+        void this.desktop.resume();
+    }
+    async handleDesktopHttp(req, res) {
+        const send = (status, payload, extra = {}) => {
+            const body = JSON.stringify(payload);
+            res.writeHead(status, {
+                "content-type": "application/json; charset=utf-8",
+                "content-length": Buffer.byteLength(body),
+                "cache-control": "no-store",
+                ...extra,
+            });
+            res.end(body);
+        };
+        try {
+            if (!isSameOriginRequest(req.headers)) {
+                send(403, { ...this.desktop.state(), ok: false, reason: "forbidden-origin" });
+                return;
+            }
+            const method = req.method ?? "GET";
+            if (method === "GET") {
+                send(200, this.desktop.state());
+                return;
+            }
+            if (method !== "POST") {
+                send(405, { ...this.desktop.state(), ok: false, reason: "仅支持 GET 或 POST" }, { allow: "GET, POST" });
+                return;
+            }
+            let body;
+            try {
+                body = await readJsonBody(req);
+            }
+            catch {
+                send(400, { ...this.desktop.state(), ok: false, reason: "请求体不是合法的 JSON" });
+                return;
+            }
+            const enabled = body !== null && typeof body === "object" ? body.enabled : undefined;
+            if (typeof enabled !== "boolean") {
+                send(400, { ...this.desktop.state(), ok: false, reason: "enabled 必须是布尔值" });
+                return;
+            }
+            send(200, await this.desktop.setEnabled(enabled));
+        }
+        catch (error) {
+            send(500, {
+                ...this.desktop.state(),
+                ok: false,
+                reason: error instanceof Error ? error.message : String(error),
+            });
+        }
     }
     // provider id 由用户自定义，因此只按 profile 中的 baseURL 判断是否属于百炼套餐。
     async providerIds() {
@@ -89,6 +163,7 @@ export class BailianMeterGateway extends TypertRemoteService {
         this.inflight = this.collect()
             .then((payload) => {
             this.cache = { at: Date.now(), payload };
+            this.desktop.publish(payload);
             return payload;
         })
             .finally(() => {

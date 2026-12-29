@@ -1,7 +1,7 @@
 // Client 半：只负责展示与交互；认证和额度读取都在 Host / bailian-cli 完成。
 // 单独编译为浏览器脚本，类型导入会在产物中擦除，运行时仍由 DSH 的模块加载器提供 React。
 import type { CSSProperties, FocusEvent as ReactFocusEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from 'react';
-import type { MeterPayload } from './protocol.js';
+import type { MeterPayload, ProviderList } from './protocol.js';
 
 interface ModuleLoader {
   load(definition: { id: string; factory(require: (name: string) => unknown): unknown }): void;
@@ -18,8 +18,16 @@ interface SlotRegistry {
   register(metadata: Record<string, unknown>, component: () => ReactNode): unknown;
 }
 
-type RemoteMethod = 'read' | 'refresh';
+type RemoteMethod = 'read' | 'refresh' | 'providerIds';
 type MeterPhase = 'loading' | 'ready' | 'error';
+
+interface DesktopModeState {
+  ok?: boolean;
+  enabled?: boolean;
+  running?: boolean;
+  available?: boolean;
+  reason?: string | null;
+}
 type MeterPlacement = 'top' | 'bottom';
 type ViewMode = 'data' | 'loading' | 'unavailable';
 
@@ -117,6 +125,7 @@ moduleLoader.load({
     const { useState, useEffect, useLayoutEffect, useRef, useCallback } = React;
 
     const PACKAGE = '@x-k1230/dsh-bailian-meter';
+    const DESKTOP_ROUTE = '/dsh-bailian-meter-4b7d/desktop-mode';
     const POLL_MS = 600000;
     const RING_RADIUS = 8.4;
     const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
@@ -176,6 +185,186 @@ moduleLoader.load({
 
     function pad2(value: number): string {
       return String(value).padStart(2, '0');
+    }
+
+    function looksLikeBailianProvider(id: string): boolean {
+      const value = id.trim().toLowerCase();
+      if (!value) return false;
+      return /(^|[-_.])(bailian|dashscope|aliyun|aliyuncs|token-plan|tokenplan)([-_.]|$)/.test(value)
+        || value.startsWith('qwen-token-plan');
+    }
+
+    function isBailianProvider(provider: string | null, configuredIds: string[]): boolean {
+      if (provider === null || provider === '') return false;
+      return configuredIds.includes(provider) || looksLikeBailianProvider(provider);
+    }
+
+    function readDomProvider(): string | null {
+      if (typeof document === 'undefined') return null;
+      const el = document.querySelector('[data-selection-focus] [data-provider-id], [data-selection-focus][data-provider-id]');
+      const id = el && el.getAttribute('data-provider-id');
+      return id && id.trim() ? id.trim() : null;
+    }
+
+    // 当前会话选中的模型供应商。优先读 uiSession 当前绑定的 modelSelection 投影或 modelDirectories 快照；
+    // 读不到时退回模型选择按钮上的 data-provider-id。
+    function useCurrentProvider(): string | null {
+      const [provider, setProvider] = useState<string | null>(() => readDomProvider());
+      useEffect(() => {
+        type StoreLike = { getSnapshot?: () => unknown; subscribe?: (listener: () => void) => () => void };
+        type ObservableLike = { getSnapshot?: () => unknown; subscribe?: (listener: () => void) => () => void };
+        let unsubUi: (() => void) | null = null;
+        let unsubSelected: (() => void) | null = null;
+        let currentSelectedStore: ObservableLike | null = null;
+
+        const sync = (): void => {
+          let next: string | null = null;
+          try {
+            const ui = (ctxRef === null ? undefined : ctxRef.get('uiSession')) as {
+              current?: {
+                value?: {
+                  key?: unknown;
+                  keyedHooks?: { projection?: (key: string) => ObservableLike | undefined };
+                  hooks?: { session?: { projections?: { faceOf?: (key: string) => ObservableLike } } };
+                };
+              };
+            } | undefined;
+            const value = ui?.current?.value;
+            const sessionId = value?.key;
+            if (value !== undefined && typeof sessionId === 'string' && sessionId !== '') {
+              let face: ObservableLike | undefined;
+              try {
+                face = value.keyedHooks?.projection?.('modelSelection') ?? value.hooks?.session?.projections?.faceOf?.('modelSelection');
+              } catch { face = undefined; }
+              if (face !== undefined) {
+                if (face !== currentSelectedStore) {
+                  unsubSelected?.();
+                  currentSelectedStore = face;
+                  if (typeof face.subscribe === 'function') unsubSelected = face.subscribe(sync);
+                }
+                const projection = face.getSnapshot?.() as { next?: { provider?: unknown } | null; lastUsed?: { provider?: unknown } | null } | undefined;
+                const chosen = projection?.next?.provider ?? projection?.lastUsed?.provider;
+                if (typeof chosen === 'string' && chosen !== '') next = chosen;
+              }
+            }
+            if (next === null) {
+              const directories = (ctxRef === null ? undefined : ctxRef.get('modelDirectories')) as {
+                directoryFor?: (id: string) => { store?: StoreLike } | undefined;
+              } | undefined;
+              if (typeof sessionId === 'string' && directories && typeof directories.directoryFor === 'function') {
+                const store = directories.directoryFor(sessionId)?.store;
+                const current = store?.getSnapshot?.() as { current?: { provider?: unknown } | null } | undefined;
+                if (typeof current?.current?.provider === 'string' && current.current.provider !== '') next = current.current.provider;
+              }
+            }
+          } catch {
+            next = null;
+          }
+          if (next === null) next = readDomProvider();
+          setProvider(previous => previous === next ? previous : next);
+        };
+        try {
+          const ui = (ctxRef === null ? undefined : ctxRef.get('uiSession')) as {
+            current?: { subscribe?: (listener: () => void) => () => void; getSnapshot?: () => unknown };
+          } | undefined;
+          if (ui?.current && typeof ui.current.subscribe === 'function') {
+            unsubUi = ui.current.subscribe(sync);
+          }
+        } catch { /* 服务不可用时只靠 DOM 与定时轮询 */ }
+        sync();
+        const timer = window.setInterval(sync, 800);
+        return () => {
+          unsubUi?.();
+          unsubSelected?.();
+          window.clearInterval(timer);
+        };
+      }, []);
+      return provider;
+    }
+
+    function useBailianProviderIds(): string[] {
+      const [ids, setIds] = useState<string[]>([]);
+      useEffect(() => {
+        let live = true;
+        void (async () => {
+          for (let attempt = 0; attempt < 4 && live; attempt += 1) {
+            try {
+              const list = await invokeRemote<ProviderList>('providerIds');
+              if (live) {
+                setIds(Array.isArray(list?.ids) ? list.ids.filter((id): id is string => typeof id === 'string' && id !== '') : []);
+              }
+              return;
+            } catch {
+              if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 600 * (attempt + 1)));
+            }
+          }
+        })();
+        return () => { live = false; };
+      }, []);
+      return ids;
+    }
+
+    function useDesktopMode(): { state: DesktopModeState | null; busy: boolean; error: string | null; toggle: (enabled: boolean) => void } {
+      const [state, setState] = useState<DesktopModeState | null>(null);
+      const [busy, setBusy] = useState(false);
+      const [error, setError] = useState<string | null>(null);
+      const load = useCallback(() => {
+        if (typeof fetch !== 'function') return;
+        fetch(DESKTOP_ROUTE, { cache: 'no-store', credentials: 'same-origin' })
+          .then(async (response) => {
+            const body = await response.json().catch(() => ({})) as DesktopModeState;
+            if (response.ok) setState(body);
+          })
+          .catch(() => { /* 保留上次已知状态 */ });
+      }, []);
+      useEffect(() => {
+        load();
+        const timer = window.setInterval(load, 8000);
+        return () => window.clearInterval(timer);
+      }, [load]);
+      const toggle = useCallback((enabled: boolean) => {
+        if (typeof fetch !== 'function') return;
+        setBusy(true);
+        setError(null);
+        fetch(DESKTOP_ROUTE, {
+          method: 'POST', cache: 'no-store', credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ enabled }),
+        })
+          .then(async (response) => {
+            const body = await response.json().catch(() => ({})) as DesktopModeState;
+            setState(body);
+            if (!response.ok || body.ok === false) {
+              setError(typeof body.reason === 'string' && body.reason !== '' ? body.reason : `桌面模式设置失败（HTTP ${response.status}）`);
+            }
+          })
+          .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
+          .finally(() => setBusy(false));
+      }, []);
+      return { state, busy, error, toggle };
+    }
+
+    function DesktopModeControl(): ReactNode {
+      const desktop = useDesktopMode();
+      const state = desktop.state;
+      const enabled = state !== null && state.enabled === true && state.running !== false;
+      const available = state === null || state.available !== false;
+      const note = enabled
+        ? '桌面悬浮胶囊已开启，会一直显示在桌面；可拖动，右键刷新或关闭'
+        : available
+          ? '开启后在桌面常驻显示月额度胶囊，即使 DSH 最小化或隐藏也会一直显示'
+          : (state?.reason || '本机未找到 Electron 运行时');
+      return h('div', { className: 'bm-desktop' },
+        h('div', { className: 'bm-desktop__copy' },
+          h('div', { className: 'bm-desktop__title' }, '桌面模式'),
+          h('div', { className: 'bm-desktop__hint' }, note),
+          desktop.error ? h('div', { className: 'bm-desktop__error', role: 'alert' }, desktop.error) : null),
+        h('button', {
+          type: 'button', role: 'switch', className: 'bm-switch' + (enabled ? ' bm-switch--on' : ''),
+          'aria-checked': enabled ? 'true' : 'false', 'aria-label': '桌面模式',
+          disabled: desktop.busy || state === null,
+          onClick: () => { desktop.toggle(!enabled); },
+        }, h('span', { className: 'bm-switch__thumb', 'aria-hidden': 'true' })));
     }
 
     // 卡片通过 portal 挂到 body，按视口坐标定位，不再受输入区 stacking context 限制。
@@ -341,7 +530,7 @@ moduleLoader.load({
       return ('value' in envelope ? envelope.value : result) as T;
     }
 
-    function useMeter(): { state: MeterState; refresh: () => void } {
+    function useMeter(enabled: boolean): { state: MeterState; refresh: () => void } {
       const [state, setState] = useState<MeterState>({ phase: 'loading', pending: true, payload: null, message: null });
       const stateRef = useRef(state);
       stateRef.current = state;
@@ -380,23 +569,25 @@ moduleLoader.load({
       }, []);
 
       useEffect(() => {
+        if (!enabled) return undefined;
         load('read');
         return () => { sequence.current += 1; };
-      }, [load]);
+      }, [enabled, load]);
 
       useEffect(() => {
+        if (!enabled) return undefined;
         const timer = setInterval(() => {
           if (typeof document !== 'undefined' && document.hidden) return;
           if (stateRef.current.pending) return;
           load('read');
         }, POLL_MS);
         return () => clearInterval(timer);
-      }, [load]);
+      }, [enabled, load]);
 
       const refresh = useCallback(() => {
-        if (stateRef.current.pending) return;
+        if (!enabled || stateRef.current.pending) return;
         load('refresh');
-      }, [load]);
+      }, [enabled, load]);
 
       return { state, refresh };
     }
@@ -538,11 +729,15 @@ moduleLoader.load({
                 h('button', { type: 'button', className: 'bm-button bm-button--primary', onClick: onRefresh, disabled: view.pending },
                   h('span', { className: view.pending ? 'bm-icon--spin' : undefined }, h(RefreshIcon)),
                   view.pending ? '正在刷新…' : '刷新额度'),
-                view.link ? h('a', { className: 'bm-link', href: view.link, target: '_blank', rel: 'noreferrer noopener' }, '管理套餐', h('span', { 'aria-hidden': 'true' }, '↗')) : h('span', { className: 'bm-footer__note' }, '本机 CLI · 自动更新')))));
+                view.link ? h('a', { className: 'bm-link', href: view.link, target: '_blank', rel: 'noreferrer noopener' }, '管理套餐', h('span', { 'aria-hidden': 'true' }, '↗')) : h('span', { className: 'bm-footer__note' }, '本机 CLI · 自动更新'))),
+        h(DesktopModeControl)));
     }
 
     function Meter(): ReactNode {
-      const { state, refresh } = useMeter();
+      const currentProvider = useCurrentProvider();
+      const bailianIds = useBailianProviderIds();
+      const bailianActive = isBailianProvider(currentProvider, bailianIds);
+      const { state, refresh } = useMeter(bailianActive);
       const [open, setOpen] = useState(false);
       const [uid] = useState(() => ++instanceSeed);
       const [now, setNow] = useState(() => Date.now());
@@ -559,6 +754,11 @@ moduleLoader.load({
         if (closeTimer.current !== null) { clearTimeout(closeTimer.current); closeTimer.current = null; }
       }, []);
       useEffect(() => clearTimers, [clearTimers]);
+      useEffect(() => {
+        if (bailianActive) return;
+        clearTimers();
+        setOpen(false);
+      }, [bailianActive, clearTimers]);
 
       useLayoutEffect(() => {
         if (!open) return undefined;
@@ -775,6 +975,7 @@ moduleLoader.load({
           : { position: 'fixed', right: `${dockPos.right}px`, bottom: '4px', zIndex: 900, pointerEvents: 'none' },
       }, badge);
 
+      if (!bailianActive) return null;
       return typeof document !== 'undefined'
         ? createPortal(h(React.Fragment, null, positionedBadge, card), document.body)
         : h(React.Fragment, null, positionedBadge, card);
@@ -883,6 +1084,17 @@ moduleLoader.load({
 .bm-link:hover { color: #733825; }
 .bm-link:hover span { transform: translate(1px, -1px); }
 .bm-footer__note { color: #8b786b; font-size: 10px; letter-spacing: 0.02em; }
+.bm-desktop { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 13px; padding-top: 12px; border-top: 1px solid #eee3d8; }
+.bm-desktop__copy { min-width: 0; }
+.bm-desktop__title { color: #47372d; font-size: 12px; font-weight: 650; line-height: 1.3; }
+.bm-desktop__hint { margin-top: 2px; color: #8b786b; font-size: 10px; line-height: 1.45; }
+.bm-desktop__error { margin-top: 3px; color: #9a4d36; font-size: 10px; line-height: 1.45; overflow-wrap: anywhere; }
+.bm-switch { position: relative; flex: 0 0 auto; box-sizing: border-box; width: 36px; height: 20px; padding: 2px; border: 0; border-radius: 999px; background: #d9cbbf; cursor: pointer; transition: background-color 160ms ease; }
+.bm-switch--on { background: #d16849; }
+.bm-switch:disabled { opacity: 0.6; cursor: default; }
+.bm-switch:focus-visible { outline: 2px solid #b35f45; outline-offset: 2px; }
+.bm-switch__thumb { display: block; width: 16px; height: 16px; border-radius: 50%; background: #fffaf4; box-shadow: 0 1px 3px rgba(62, 38, 23, 0.3); transition: transform 160ms ease; }
+.bm-switch--on .bm-switch__thumb { transform: translateX(16px); }
 .bm-loading-copy { margin: 16px 0 0; color: #7e6d61; font-size: 11px; text-align: center; }
 .bm-skeleton { margin-top: 25px; }
 .bm-skeleton__caption { width: 66px; height: 9px; border-radius: 6px; background: #ece1d5; }
@@ -904,7 +1116,7 @@ moduleLoader.load({
 @keyframes bm-breathe { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
 @keyframes bm-shimmer { 0% { background-position: 120% 0; } 100% { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .bm-badge, .bm-progress__fill, .bm-ring__fill, .bm-link span { transition: none; }
+  .bm-badge, .bm-progress__fill, .bm-ring__fill, .bm-link span, .bm-switch, .bm-switch__thumb { transition: none; }
   .bm-popover, .bm-ring__spin, .bm-status--loading .bm-status__dot, .bm-skeleton__caption, .bm-skeleton__number, .bm-skeleton__bar, .bm-skeleton__details span, .bm-icon--spin { animation: none; }
 }
 `;

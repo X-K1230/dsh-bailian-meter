@@ -8,3 +8,5 @@
         cacheMs: 60000
         # 通常留空：按 baseURL（token-plan.*.maas.aliyuncs.com）自动识别百炼套餐供应商。
         providerIds: []
+        # 桌面模式使用的 electron.exe；留空时自动查找 DSH_HOME/electron 或 DSH_METER_ELECTRON_PATH。
+        electronPath: ""
