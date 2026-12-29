@@ -137,8 +137,16 @@ moduleLoader.load({
             var _a;
             if (typeof document === 'undefined')
                 return null;
-            // data-selection-focus 只在键盘聚焦模型按钮时才存在，不能用它当选择器；
-            // 模型按钮的当前选项始终渲染 <span data-provider-id>。
+            // dsh-claude-style 主题会隐藏官方模型按钮并换成自定义触发按钮，
+            // 把当前供应商/模型写成 body[data-dsh-claude-model="<providerId>/<modelId>"]。
+            const themed = document.body ? document.body.getAttribute('data-dsh-claude-model') : null;
+            if (themed) {
+                const slash = themed.indexOf('/');
+                const provider = (slash > 0 ? themed.slice(0, slash) : themed).trim();
+                if (provider)
+                    return provider;
+            }
+            // 官方模型按钮的当前选项始终渲染 <span data-provider-id>（data-selection-focus 只在键盘聚焦时出现，不可用作选择器）。
             const el = (_a = document.querySelector('button[aria-haspopup="menu"] [data-provider-id]')) !== null && _a !== void 0 ? _a : document.querySelector('[data-provider-id]');
             const id = el && el.getAttribute('data-provider-id');
             return id && id.trim() ? id.trim() : null;
@@ -819,11 +827,22 @@ moduleLoader.load({
                         // 不在 [data-composer-card] 的矩形内部；因此锚点必须同时覆盖输入框卡片和模型工具栏整行。
                         // 用当前模型的 data-provider-id 反查所属按钮，而不是依赖仅键盘聚焦才出现的 data-selection-focus。
                         const modelButtons = [];
+                        const addAnchor = (element) => {
+                            if (!element)
+                                return;
+                            const rect = element.getBoundingClientRect();
+                            if (rect.height > 0 && rect.width > 0 && rect.bottom > 0 && !modelButtons.includes(element))
+                                modelButtons.push(element);
+                        };
+                        // 官方模型按钮。
                         for (const label of Array.from(document.querySelectorAll('[data-provider-id]'))) {
                             const button = label.closest('button');
-                            if (button && button.getAttribute('aria-haspopup') === 'menu' && button.getBoundingClientRect().height > 0 && !modelButtons.includes(button)) {
-                                modelButtons.push(button);
-                            }
+                            if (button && button.getAttribute('aria-haspopup') === 'menu')
+                                addAnchor(button);
+                        }
+                        // dsh-claude-style 主题的自定义模型触发按钮（它隐藏了官方模型按钮）。
+                        for (const seat of Array.from(document.querySelectorAll('.dsh-claude-model-seat'))) {
+                            addAnchor(seat);
                         }
                         const composerCards = Array.from(document.querySelectorAll('[data-composer-card]'))
                             .filter(c => c.getBoundingClientRect().height > 0);
@@ -935,16 +954,19 @@ moduleLoader.load({
                     ? { position: 'fixed', right: `${dockPos.right}px`, top: `${dockPos.top}px`, bottom: 'auto', zIndex: 900, pointerEvents: 'none' }
                     : { position: 'fixed', right: `${dockPos.right}px`, bottom: '4px', zIndex: 900, pointerEvents: 'none' },
             }, badge);
-            // 临时诊断条（v0.3.5 定位完成后移除）：确认客户端模块是否执行以及判断输入。
+            // 仅当供应商无法识别时显示一条很小的诊断条；识别到非百炼供应商时保持安静隐藏。
+            const unknownProvider = currentProvider === null || currentProvider === '';
             let diagText = '';
-            try {
-                diagText = `BM v0.3.5 dom=${String(readDomProvider())} svc=${String(currentProvider)} ids=${bailianIds.length} active=${bailianActive ? 1 : 0} mount=${mountStatus} labels=${document.querySelectorAll('[data-provider-id]').length} card=${document.querySelectorAll('[data-composer-card]').length}`;
-                window.localStorage.setItem('dsh-bailian-meter:strip', diagText);
+            if (unknownProvider) {
+                try {
+                    diagText = `BM v0.3.6 供应商未识别 dom=${String(readDomProvider())} svc=${String(currentProvider)} ids=${bailianIds.length} theme=${String(document.body.getAttribute('data-dsh-claude-model'))} official=${document.querySelectorAll('[data-provider-id]').length} seat=${document.querySelectorAll('.dsh-claude-model-seat').length} mount=${mountStatus}`;
+                    window.localStorage.setItem('dsh-bailian-meter:strip', diagText);
+                }
+                catch {
+                    diagText = 'BM v0.3.6 供应商未识别（诊断读取失败）';
+                }
             }
-            catch {
-                diagText = 'BM diag-error';
-            }
-            const debugStrip = h('div', {
+            const debugStrip = unknownProvider ? h('div', {
                 'data-bm-diag': '1',
                 style: {
                     position: 'fixed', top: '2px', left: '50%', transform: 'translateX(-50%)', zIndex: 99999,
@@ -952,8 +974,10 @@ moduleLoader.load({
                     color: '#9cff9c', font: '10px/1.4 Consolas, monospace', whiteSpace: 'nowrap', overflow: 'hidden',
                     textOverflow: 'ellipsis', pointerEvents: 'none',
                 },
-            }, diagText);
+            }, diagText) : null;
             if (!bailianActive) {
+                if (debugStrip === null)
+                    return null;
                 return typeof document !== 'undefined' ? createPortal(debugStrip, document.body) : debugStrip;
             }
             return typeof document !== 'undefined'
@@ -1121,7 +1145,7 @@ moduleLoader.load({
             }
         }
         return {
-            inject: ['slots', 'remote', 'uiSession', 'modelDirectories'],
+            inject: ['slots', 'remote'],
             apply(ctx) {
                 var _a, _b, _c, _d, _e;
                 ctxRef = ctx;
