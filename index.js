@@ -59,6 +59,33 @@ export class BailianMeterGateway extends TypertRemoteService {
             }), "dsh-bailian-meter: client diagnostics route");
         });
         void this.desktop.resume();
+        this.ctx.inject(["clientModules"], (child) => {
+            const scope = child;
+            const modules = (scope.clientModules ?? scope.get?.("clientModules"));
+            const dump = () => {
+                try {
+                    const graph = modules?.graph?.();
+                    const rows = Array.isArray(graph?.entries) ? graph.entries : [];
+                    const pick = (row) => {
+                        if (!isRecord(row))
+                            return null;
+                        return {
+                            id: row.id, rev: row.rev, url: row.url, inject: row.inject, external: row.external, phase: row.phase,
+                        };
+                    };
+                    const related = rows
+                        .filter((row) => isRecord(row) && typeof row.id === "string" && /bailian|meter/.test(row.id))
+                        .map(pick);
+                    this.writeClientDiag(JSON.stringify({ kind: "host-client-graph", count: rows.length, related }));
+                }
+                catch (error) {
+                    this.writeClientDiag(JSON.stringify({ kind: "host-client-graph-error", message: error instanceof Error ? error.message : String(error) }));
+                }
+            };
+            const timer = setTimeout(dump, 1800);
+            timer.unref?.();
+            scope.effect?.(() => () => { clearTimeout(timer); }, "dsh-bailian-meter: client graph diag");
+        });
     }
     async handleDesktopHttp(req, res) {
         const send = (status, payload, extra = {}) => {

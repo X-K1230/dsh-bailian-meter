@@ -60,10 +60,19 @@ moduleLoader.load({
         };
         let ctxRef = null;
         let mountReady = null;
+        let mountStatus = 'pending';
         let instanceSeed = 0;
         function reportDiag(kind, data = {}) {
+            var _a;
             try {
                 const text = JSON.stringify({ kind, at: Date.now(), ...data });
+                try {
+                    if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
+                        const previous = (_a = window.localStorage.getItem('dsh-bailian-meter:diag')) !== null && _a !== void 0 ? _a : '';
+                        window.localStorage.setItem('dsh-bailian-meter:diag', `${previous.slice(-6000)}${previous ? '\n' : ''}${text}`);
+                    }
+                }
+                catch { /* 忽略 */ }
                 try {
                     if (typeof fetch === 'function') {
                         void fetch(DIAG_ROUTE, {
@@ -926,11 +935,30 @@ moduleLoader.load({
                     ? { position: 'fixed', right: `${dockPos.right}px`, top: `${dockPos.top}px`, bottom: 'auto', zIndex: 900, pointerEvents: 'none' }
                     : { position: 'fixed', right: `${dockPos.right}px`, bottom: '4px', zIndex: 900, pointerEvents: 'none' },
             }, badge);
-            if (!bailianActive)
-                return null;
+            // 临时诊断条（v0.3.5 定位完成后移除）：确认客户端模块是否执行以及判断输入。
+            let diagText = '';
+            try {
+                diagText = `BM v0.3.5 dom=${String(readDomProvider())} svc=${String(currentProvider)} ids=${bailianIds.length} active=${bailianActive ? 1 : 0} mount=${mountStatus} labels=${document.querySelectorAll('[data-provider-id]').length} card=${document.querySelectorAll('[data-composer-card]').length}`;
+                window.localStorage.setItem('dsh-bailian-meter:strip', diagText);
+            }
+            catch {
+                diagText = 'BM diag-error';
+            }
+            const debugStrip = h('div', {
+                'data-bm-diag': '1',
+                style: {
+                    position: 'fixed', top: '2px', left: '50%', transform: 'translateX(-50%)', zIndex: 99999,
+                    maxWidth: '92vw', padding: '2px 7px', borderRadius: '4px', background: 'rgba(17,17,17,0.82)',
+                    color: '#9cff9c', font: '10px/1.4 Consolas, monospace', whiteSpace: 'nowrap', overflow: 'hidden',
+                    textOverflow: 'ellipsis', pointerEvents: 'none',
+                },
+            }, diagText);
+            if (!bailianActive) {
+                return typeof document !== 'undefined' ? createPortal(debugStrip, document.body) : debugStrip;
+            }
             return typeof document !== 'undefined'
-                ? createPortal(h(React.Fragment, null, positionedBadge, card), document.body)
-                : h(React.Fragment, null, positionedBadge, card);
+                ? createPortal(h(React.Fragment, null, positionedBadge, card, debugStrip), document.body)
+                : h(React.Fragment, null, positionedBadge, card, debugStrip);
         }
         const CSS = `
 .bm-slot, .bm-popover {
@@ -1098,9 +1126,11 @@ moduleLoader.load({
                 var _a, _b, _c, _d, _e;
                 ctxRef = ctx;
                 mountReady = Promise.resolve().then(() => ctx.remote.$mount(REMOTE)).then((value) => {
+                    mountStatus = 'ok';
                     reportDiag('remote-mounted', { ok: true });
                     return value;
                 }).catch((error) => {
+                    mountStatus = `failed:${error instanceof Error ? error.message : String(error)}`.slice(0, 90);
                     reportDiag('remote-mount-failed', { message: error instanceof Error ? error.message : String(error) });
                     return undefined;
                 });
@@ -1114,12 +1144,20 @@ moduleLoader.load({
                 };
                 window.addEventListener('error', onWindowError);
                 window.addEventListener('unhandledrejection', onUnhandled);
-                reportDiag('apply', {
-                    slots: !!((_a = ctx.get('slots')) !== null && _a !== void 0 ? _a : ctx.slots),
-                    uiSession: !!((_b = ctx.get('uiSession')) !== null && _b !== void 0 ? _b : ctx.uiSession),
-                    modelDirectories: !!((_c = ctx.get('modelDirectories')) !== null && _c !== void 0 ? _c : ctx.modelDirectories),
-                    remoteService: !!((_d = ctx.get('remote.bailianMeter')) !== null && _d !== void 0 ? _d : ctx.remote),
-                });
+                let applyInfo = {};
+                try {
+                    applyInfo = {
+                        slots: !!((_a = ctx.get('slots')) !== null && _a !== void 0 ? _a : ctx.slots),
+                        uiSession: !!((_b = ctx.get('uiSession')) !== null && _b !== void 0 ? _b : ctx.uiSession),
+                        modelDirectories: !!((_c = ctx.get('modelDirectories')) !== null && _c !== void 0 ? _c : ctx.modelDirectories),
+                        remoteService: !!((_d = ctx.get('remote.bailianMeter')) !== null && _d !== void 0 ? _d : ctx.remote),
+                        domProvider: readDomProvider(),
+                    };
+                }
+                catch (error) {
+                    applyInfo = { error: String(error) };
+                }
+                reportDiag('apply', applyInfo);
                 ctx.effect(() => () => {
                     window.removeEventListener('error', onWindowError);
                     window.removeEventListener('unhandledrejection', onUnhandled);

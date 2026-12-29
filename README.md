@@ -80,7 +80,7 @@ bl usage token-plan --output json --quiet
 在 DSH 的插件管理中通过 Git URL 安装本仓库，例如：
 
 ```text
-github:X-K1230/dsh-bailian-meter#v0.3.4
+github:X-K1230/dsh-bailian-meter#v0.3.5
 ```
 
 或直接使用仓库的 HTTPS 地址。仅发布到 GitHub，没有发布到 npm；包名带个人 scope 是为了让来源清楚，不是要求从 npm 注册表安装。
@@ -157,7 +157,7 @@ npm run check
 | `cordis.patch.yml` / `package.json` | bundle 注册、DSH client 与引擎声明。 |
 | `locale/*.json` / `icon.svg` | 插件目录中的中英文描述与原创环星图标。 |
 
-验证范围（`v0.3.4`：补全 uiSession/modelDirectories 依赖注入与 Remote 参数描述符；若胶囊仍隐藏，会把客户端状态写入 `$DSH_HOME/storages/dsh-bailian-meter-client-diag.log`。此前 v0.3.3：修复百炼供应商判定与胶囊锚点误用仅键盘聚焦才出现的 `data-selection-focus`，改为用模型按钮内的 `[data-provider-id]`）：`npm run check` 通过四套严格类型检查与 21 项 Node 测试（覆盖桌面模式开关持久化、无 Electron 降级、HTTP 桥鉴权与命令、进程退出恢复、百炼供应商 baseURL 与命名识别等）。桌面小窗已在本机用真实 Electron 45.5 验证：窗口正常常驻、`TOPMOST=True` 置顶、尺寸 146×44、渲染「57% 月额度」、背景透明，并由 Host 停止后正常退出。README 顶部使用的是真实组件与样式的独立外观预览，示例数据不是桌面截图。
+验证范围（`v0.3.5`：临时诊断版，顶部黑色小字显示客户端状态并写入 localStorage `dsh-bailian-meter:strip` / `dsh-bailian-meter:diag`；Host 把客户端模块图加载行写入 `$DSH_HOME/storages/dsh-bailian-meter-client-diag.log`。定位后会移除诊断。此前 v0.3.4：补全 uiSession/modelDirectories 依赖注入与 Remote 参数描述符；若胶囊仍隐藏，会把客户端状态写入 `$DSH_HOME/storages/dsh-bailian-meter-client-diag.log`。此前 v0.3.3：修复百炼供应商判定与胶囊锚点误用仅键盘聚焦才出现的 `data-selection-focus`，改为用模型按钮内的 `[data-provider-id]`）：`npm run check` 通过四套严格类型检查与 21 项 Node 测试（覆盖桌面模式开关持久化、无 Electron 降级、HTTP 桥鉴权与命令、进程退出恢复、百炼供应商 baseURL 与命名识别等）。桌面小窗已在本机用真实 Electron 45.5 验证：窗口正常常驻、`TOPMOST=True` 置顶、尺寸 146×44、渲染「57% 月额度」、背景透明，并由 Host 停止后正常退出。README 顶部使用的是真实组件与样式的独立外观预览，示例数据不是桌面截图。
 
 ## 鸣谢与许可
 
