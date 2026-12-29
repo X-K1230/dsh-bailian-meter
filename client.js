@@ -513,58 +513,78 @@ moduleLoader.load({
                     return undefined;
                 let raf = 0;
                 function update() {
-                    // 模型栏在部分主题（如 dsh-claude-style）中是输入框卡片下方的独立行，
-                    // 不在 [data-composer-card] 的矩形内部；因此锚点必须同时覆盖输入框卡片和模型工具栏整行。
-                    const modelButtons = Array.from(document.querySelectorAll('[data-selection-focus]'))
-                        .filter(b => b.getBoundingClientRect().height > 0);
-                    const composerCards = Array.from(document.querySelectorAll('[data-composer-card]'))
-                        .filter(c => c.getBoundingClientRect().height > 0);
-                    // 兼容主题改写：找不到标准标记时，用可见输入编辑器（contenteditable）或底部工具栏反推卡片容器。
-                    let card = composerCards[composerCards.length - 1];
-                    if (!card) {
-                        const editors = Array.from(document.querySelectorAll('[contenteditable="true"]'))
-                            .filter(e => e.getBoundingClientRect().height > 0);
-                        const editor = editors[editors.length - 1];
-                        if (editor) {
-                            let node = editor;
-                            while (node && node !== document.body) {
+                    try {
+                        // 模型栏在部分主题（如 dsh-claude-style）中是输入框卡片下方的独立行，
+                        // 不在 [data-composer-card] 的矩形内部；因此锚点必须同时覆盖输入框卡片和模型工具栏整行。
+                        const modelButtons = Array.from(document.querySelectorAll('[data-selection-focus]'))
+                            .filter(b => b.getBoundingClientRect().height > 0);
+                        const composerCards = Array.from(document.querySelectorAll('[data-composer-card]'))
+                            .filter(c => c.getBoundingClientRect().height > 0);
+                        // 兼容主题改写：找不到标准标记时，用可见输入编辑器（contenteditable）或底部工具栏反推卡片容器。
+                        let card = composerCards[composerCards.length - 1];
+                        if (!card) {
+                            const editors = Array.from(document.querySelectorAll('[contenteditable="true"]'))
+                                .filter(e => e.getBoundingClientRect().height > 0);
+                            const editor = editors[editors.length - 1];
+                            if (editor) {
+                                let node = editor;
+                                while (node && node !== document.body) {
+                                    const r = node.getBoundingClientRect();
+                                    if (r.width >= 240 && r.height >= 40 && r.height <= 360) {
+                                        card = node;
+                                        break;
+                                    }
+                                    node = node.parentElement;
+                                }
+                            }
+                        }
+                        if (!card) {
+                            // 实在找不到锚点：退回右下角固定位，保持可见。
+                            setDockPos(prev => prev.top === null && prev.right === 18 ? prev : { right: 18, top: null });
+                            return;
+                        }
+                        const cardRect = card.getBoundingClientRect();
+                        let anchorBottom = cardRect.bottom;
+                        // 找到模型按钮所属的工具栏行容器（向上找包含它的横向 flex 行，且行宽足够大、高度接近工具栏）
+                        for (const mb of modelButtons) {
+                            const mr = mb.getBoundingClientRect();
+                            if (mr.top < cardRect.top - 200)
+                                continue;
+                            let node = mb;
+                            while (node && node !== card && node !== document.body) {
+                                const cs = window.getComputedStyle(node);
                                 const r = node.getBoundingClientRect();
-                                if (r.width >= 240 && r.height >= 40 && r.height <= 360) {
-                                    card = node;
+                                if ((cs.display.includes('flex') || cs.display.includes('grid')) && r.height >= 20 && r.height <= 72 && r.width >= cardRect.width * 0.5) {
+                                    anchorBottom = Math.max(anchorBottom, r.bottom);
                                     break;
                                 }
                                 node = node.parentElement;
                             }
+                            // 即使未匹配到 flex 容器，按钮自身底边也作为最低约束，防止任何重叠
+                            anchorBottom = Math.max(anchorBottom, mr.bottom);
                         }
-                    }
-                    if (!card) {
-                        // 实在找不到锚点：退回右下角固定位，保持可见。
-                        setDockPos(prev => prev.top === null && prev.right === 18 ? prev : { right: 18, top: null });
-                        return;
-                    }
-                    const cardRect = card.getBoundingClientRect();
-                    let anchorBottom = cardRect.bottom;
-                    // 找到模型按钮所属的工具栏行容器（向上找包含它的横向 flex 行，且行宽足够大、高度接近工具栏）
-                    for (const mb of modelButtons) {
-                        const mr = mb.getBoundingClientRect();
-                        if (mr.top < cardRect.top - 200)
-                            continue;
-                        let node = mb;
-                        while (node && node !== card && node !== document.body) {
-                            const cs = window.getComputedStyle(node);
-                            const r = node.getBoundingClientRect();
-                            if ((cs.display.includes('flex') || cs.display.includes('grid')) && r.height >= 20 && r.height <= 72 && r.width >= cardRect.width * 0.5) {
-                                anchorBottom = Math.max(anchorBottom, r.bottom);
-                                break;
-                            }
-                            node = node.parentElement;
+                        const BADGE_H = 24;
+                        const GAP = 4;
+                        const EDGE = 3;
+                        const preferredTop = anchorBottom + GAP;
+                        let top;
+                        if (anchorBottom + BADGE_H + EDGE <= window.innerHeight) {
+                            // 优先放在模型行下方；若贴近窗口底则收紧间距，但绝不越过模型行上沿。
+                            top = Math.min(preferredTop, window.innerHeight - BADGE_H - EDGE);
                         }
-                        // 即使未匹配到 flex 容器，按钮自身底边也作为最低约束，防止任何重叠
-                        anchorBottom = Math.max(anchorBottom, mr.bottom);
+                        else if (anchorBottom + BADGE_H <= window.innerHeight) {
+                            top = Math.max(anchorBottom, window.innerHeight - BADGE_H - EDGE);
+                        }
+                        else {
+                            // 窗口极矮、模型行下方完全放不下时，改为输入框卡片右上方，避免遮挡任何按钮。
+                            top = Math.max(EDGE, cardRect.top - BADGE_H - GAP);
+                        }
+                        const right = Math.max(8, window.innerWidth - cardRect.right);
+                        setDockPos(prev => prev.top === top && prev.right === right ? prev : { right, top });
                     }
-                    const top = Math.min(window.innerHeight - 44, anchorBottom + 10);
-                    const right = Math.max(8, window.innerWidth - cardRect.right);
-                    setDockPos(prev => prev.top === top && prev.right === right ? prev : { right, top });
+                    catch {
+                        // 测量失败时保持当前（或兜底）定位，绝不影响胶囊本身渲染。
+                    }
                 }
                 function schedule() {
                     if (raf)
@@ -606,7 +626,7 @@ moduleLoader.load({
             const positionedBadge = h('div', {
                 style: dockPos.top !== null
                     ? { position: 'fixed', right: `${dockPos.right}px`, top: `${dockPos.top}px`, bottom: 'auto', zIndex: 900, pointerEvents: 'none' }
-                    : { position: 'fixed', right: `${dockPos.right}px`, bottom: '18px', zIndex: 900, pointerEvents: 'none' },
+                    : { position: 'fixed', right: `${dockPos.right}px`, bottom: '4px', zIndex: 900, pointerEvents: 'none' },
             }, badge);
             return typeof document !== 'undefined'
                 ? createPortal(h(React.Fragment, null, positionedBadge, card), document.body)
@@ -639,25 +659,25 @@ moduleLoader.load({
 .bm-slot button:disabled, .bm-popover button:disabled { cursor: default; }
 .bm-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .bm-badge {
-  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 3px 11px 3px 5px;
+  display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 1px 9px 1px 3px;
   color: var(--bm-ink); background: linear-gradient(180deg, #faf6f0 0%, #f3ebe2 100%);
   border: 1px solid rgba(132, 98, 76, 0.22); border-radius: 999px;
   box-shadow: 0 4px 14px -6px rgba(82, 55, 39, 0.28), 0 1px 3px rgba(82, 55, 39, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.72);
-  font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap;
+  font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap;
   transition: transform 160ms ease, border-color 160ms ease, box-shadow 180ms ease, background-color 180ms ease;
 }
 .bm-badge:hover, .bm-badge--open { border-color: rgba(180, 94, 66, 0.46); transform: translateY(-1px); box-shadow: 0 6px 16px -8px rgba(114, 66, 43, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.8); }
 .bm-badge:active { transform: translateY(0); }
 .bm-badge:focus-visible { outline: 2px solid #b95f44; outline-offset: 2px; }
-.bm-badge__value { min-width: 24px; font-variant-numeric: tabular-nums; font-size: 12.5px; letter-spacing: -0.015em; color: #5e3a2c; }
-.bm-badge__divider { width: 1px; height: 12px; background: rgba(112, 79, 60, 0.2); }
-.bm-badge__caption { color: var(--bm-ink-soft); font-weight: 500; font-size: 11.5px; letter-spacing: 0.035em; }
+.bm-badge__value { min-width: 22px; font-variant-numeric: tabular-nums; font-size: 11.5px; letter-spacing: -0.015em; color: #5e3a2c; }
+.bm-badge__divider { width: 1px; height: 10px; background: rgba(112, 79, 60, 0.2); }
+.bm-badge__caption { color: var(--bm-ink-soft); font-weight: 500; font-size: 10.5px; letter-spacing: 0.035em; }
 .bm-badge--loading .bm-badge__caption, .bm-badge--unavailable .bm-badge__caption { padding-right: 3px; }
 .bm-badge--unavailable { background: linear-gradient(180deg, #f6f1ea 0%, #ede6dd 100%); }
-.bm-ring { flex: 0 0 auto; overflow: visible; }
+.bm-ring { flex: 0 0 auto; overflow: visible; width: 18px; height: 18px; }
 .bm-ring__fill { transform: rotate(-90deg); transform-origin: 12px 12px; transition: stroke-dashoffset 520ms cubic-bezier(0.22, 0.8, 0.32, 1); }
 .bm-ring__spin { transform-origin: 12px 12px; animation: bm-spin 1.45s linear infinite; }
-.bm-ring-fallback { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: #ede1d5; color: #9c624a; font: 600 12px/1 Georgia, serif; }
+.bm-ring-fallback { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: #ede1d5; color: #9c624a; font: 600 10px/1 Georgia, serif; }
 .bm-popover {
   position: fixed; left: 0; top: 0; z-index: 2147483647; width: 356px; max-width: calc(100vw - 32px); max-height: calc(100vh - 24px);
   transform-origin: 20px 100%; animation: bm-pop-in 210ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
