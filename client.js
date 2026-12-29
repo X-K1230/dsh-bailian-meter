@@ -506,7 +506,8 @@ moduleLoader.load({
                     onMouseEnter: cancelClose, onMouseLeave: scheduleClose,
                 }), document.body)
                 : null;
-            const [dockPos, setDockPos] = useState({ right: 18, top: 0, visible: false });
+            // 兜底样式：即使尚未测到锚点也始终可见（fixed 右下角），绝不让胶囊隐身。
+            const [dockPos, setDockPos] = useState({ right: 18, top: null });
             useLayoutEffect(() => {
                 if (typeof document === 'undefined')
                     return undefined;
@@ -518,37 +519,52 @@ moduleLoader.load({
                         .filter(b => b.getBoundingClientRect().height > 0);
                     const composerCards = Array.from(document.querySelectorAll('[data-composer-card]'))
                         .filter(c => c.getBoundingClientRect().height > 0);
-                    const card = composerCards[composerCards.length - 1];
+                    // 兼容主题改写：找不到标准标记时，用可见输入编辑器（contenteditable）或底部工具栏反推卡片容器。
+                    let card = composerCards[composerCards.length - 1];
                     if (!card) {
-                        setDockPos(prev => prev.visible ? { right: 18, top: 0, visible: false } : prev);
+                        const editors = Array.from(document.querySelectorAll('[contenteditable="true"]'))
+                            .filter(e => e.getBoundingClientRect().height > 0);
+                        const editor = editors[editors.length - 1];
+                        if (editor) {
+                            let node = editor;
+                            while (node && node !== document.body) {
+                                const r = node.getBoundingClientRect();
+                                if (r.width >= 240 && r.height >= 40 && r.height <= 360) {
+                                    card = node;
+                                    break;
+                                }
+                                node = node.parentElement;
+                            }
+                        }
+                    }
+                    if (!card) {
+                        // 实在找不到锚点：退回右下角固定位，保持可见。
+                        setDockPos(prev => prev.top === null && prev.right === 18 ? prev : { right: 18, top: null });
                         return;
                     }
                     const cardRect = card.getBoundingClientRect();
                     let anchorBottom = cardRect.bottom;
                     // 找到模型按钮所属的工具栏行容器（向上找包含它的横向 flex 行，且行宽足够大、高度接近工具栏）
                     for (const mb of modelButtons) {
-                        if (mb.getBoundingClientRect().top < cardRect.top - 200)
+                        const mr = mb.getBoundingClientRect();
+                        if (mr.top < cardRect.top - 200)
                             continue;
                         let node = mb;
-                        while (node && node !== card) {
+                        while (node && node !== card && node !== document.body) {
                             const cs = window.getComputedStyle(node);
                             const r = node.getBoundingClientRect();
                             if ((cs.display.includes('flex') || cs.display.includes('grid')) && r.height >= 20 && r.height <= 72 && r.width >= cardRect.width * 0.5) {
-                                // 这是工具栏行容器，取它的底边与当前 anchorBottom 的较大值
-                                if (r.bottom > anchorBottom - 40)
-                                    anchorBottom = Math.max(anchorBottom, r.bottom);
+                                anchorBottom = Math.max(anchorBottom, r.bottom);
                                 break;
                             }
                             node = node.parentElement;
                         }
                         // 即使未匹配到 flex 容器，按钮自身底边也作为最低约束，防止任何重叠
-                        anchorBottom = Math.max(anchorBottom, mb.getBoundingClientRect().bottom);
+                        anchorBottom = Math.max(anchorBottom, mr.bottom);
                     }
                     const top = Math.min(window.innerHeight - 44, anchorBottom + 10);
                     const right = Math.max(8, window.innerWidth - cardRect.right);
-                    setDockPos(prev => prev.top === top && prev.right === right && prev.visible
-                        ? prev
-                        : { right, top, visible: true });
+                    setDockPos(prev => prev.top === top && prev.right === right ? prev : { right, top });
                 }
                 function schedule() {
                     if (raf)
@@ -588,9 +604,9 @@ moduleLoader.load({
                 ? h(React.Fragment, null, h(UsageRing, { percent: view.percent, mode: 'data' }), h('span', { className: 'bm-badge__value' }, formatBadgePercent(view.percent)), h('span', { className: 'bm-badge__divider', 'aria-hidden': 'true' }), h('span', { className: 'bm-badge__caption' }, '月额度'))
                 : h(React.Fragment, null, h(UsageRing, { percent: null, mode: view.mode }), h('span', { className: 'bm-badge__caption' }, view.mode === 'loading' ? '读取额度' : '额度离线'))));
             const positionedBadge = h('div', {
-                style: dockPos.visible
+                style: dockPos.top !== null
                     ? { position: 'fixed', right: `${dockPos.right}px`, top: `${dockPos.top}px`, bottom: 'auto', zIndex: 900, pointerEvents: 'none' }
-                    : { display: 'none' },
+                    : { position: 'fixed', right: `${dockPos.right}px`, bottom: '18px', zIndex: 900, pointerEvents: 'none' },
             }, badge);
             return typeof document !== 'undefined'
                 ? createPortal(h(React.Fragment, null, positionedBadge, card), document.body)

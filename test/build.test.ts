@@ -12,6 +12,7 @@ test("客户端产物保留 DSH 可执行脚本格式，不生成 ESM 模块标�
   assert.match(code, /slots\.inject\('shell\.overlay'/);
   assert.doesNotMatch(code, /slots\.inject\('conversation\.composer\.dock'/);
   assert.match(code, /data-composer-card/);
+  assert.doesNotMatch(code, /display:\s*'none'/);
   assert.doesNotMatch(code, /^\s*(?:import|export)\b/m);
 });
 
