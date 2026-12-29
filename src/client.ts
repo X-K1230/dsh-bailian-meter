@@ -209,7 +209,10 @@ moduleLoader.load({
 
     function readDomProvider(): string | null {
       if (typeof document === 'undefined') return null;
-      const el = document.querySelector('[data-selection-focus] [data-provider-id], [data-selection-focus][data-provider-id]');
+      // data-selection-focus 只在键盘聚焦模型按钮时才存在，不能用它当选择器；
+      // 模型按钮的当前选项始终渲染 <span data-provider-id>。
+      const el = document.querySelector('button[aria-haspopup="menu"] [data-provider-id]')
+        ?? document.querySelector('[data-provider-id]');
       const id = el && el.getAttribute('data-provider-id');
       return id && id.trim() ? id.trim() : null;
     }
@@ -221,6 +224,16 @@ moduleLoader.load({
       useEffect(() => {
         type StoreLike = { getSnapshot?: () => unknown; subscribe?: (listener: () => void) => () => void };
         type ObservableLike = { getSnapshot?: () => unknown; subscribe?: (listener: () => void) => () => void };
+        type UiLike = {
+          current?: {
+            value?: {
+              key?: unknown;
+              keyedHooks?: { projection?: (key: string) => ObservableLike | undefined };
+              hooks?: { session?: { projections?: { faceOf?: (key: string) => ObservableLike } } };
+            };
+          };
+        };
+        type DirectoriesLike = { directoryFor?: (id: string) => { store?: StoreLike } | undefined };
         let unsubUi: (() => void) | null = null;
         let unsubSelected: (() => void) | null = null;
         let currentSelectedStore: ObservableLike | null = null;
@@ -228,15 +241,12 @@ moduleLoader.load({
         const sync = (): void => {
           let next: string | null = null;
           try {
-            const ui = (ctxRef === null ? undefined : ctxRef.get('uiSession')) as {
-              current?: {
-                value?: {
-                  key?: unknown;
-                  keyedHooks?: { projection?: (key: string) => ObservableLike | undefined };
-                  hooks?: { session?: { projections?: { faceOf?: (key: string) => ObservableLike } } };
-                };
-              };
-            } | undefined;
+            const scope = ctxRef as unknown as {
+              uiSession?: UiLike;
+              modelDirectories?: DirectoriesLike;
+              get?: (name: string) => unknown;
+            } | null;
+            const ui = (scope?.uiSession ?? scope?.get?.('uiSession')) as UiLike | undefined;
             const value = ui?.current?.value;
             const sessionId = value?.key;
             if (value !== undefined && typeof sessionId === 'string' && sessionId !== '') {
@@ -250,15 +260,17 @@ moduleLoader.load({
                   currentSelectedStore = face;
                   if (typeof face.subscribe === 'function') unsubSelected = face.subscribe(sync);
                 }
-                const projection = face.getSnapshot?.() as { next?: { provider?: unknown } | null; lastUsed?: { provider?: unknown } | null } | undefined;
-                const chosen = projection?.next?.provider ?? projection?.lastUsed?.provider;
+                const projection = face.getSnapshot?.() as {
+                  pending?: { provider?: unknown } | null;
+                  next?: { provider?: unknown } | null;
+                  lastUsed?: { provider?: unknown } | null;
+                } | undefined;
+                const chosen = projection?.pending?.provider ?? projection?.next?.provider ?? projection?.lastUsed?.provider;
                 if (typeof chosen === 'string' && chosen !== '') next = chosen;
               }
             }
             if (next === null) {
-              const directories = (ctxRef === null ? undefined : ctxRef.get('modelDirectories')) as {
-                directoryFor?: (id: string) => { store?: StoreLike } | undefined;
-              } | undefined;
+              const directories = (scope?.modelDirectories ?? scope?.get?.('modelDirectories')) as DirectoriesLike | undefined;
               if (typeof sessionId === 'string' && directories && typeof directories.directoryFor === 'function') {
                 const store = directories.directoryFor(sessionId)?.store;
                 const current = store?.getSnapshot?.() as { current?: { provider?: unknown } | null } | undefined;
@@ -272,8 +284,12 @@ moduleLoader.load({
           setProvider(previous => previous === next ? previous : next);
         };
         try {
-          const ui = (ctxRef === null ? undefined : ctxRef.get('uiSession')) as {
-            current?: { subscribe?: (listener: () => void) => () => void; getSnapshot?: () => unknown };
+          const scope = ctxRef as unknown as {
+            uiSession?: { current?: { subscribe?: (listener: () => void) => () => void } };
+            get?: (name: string) => unknown;
+          } | null;
+          const ui = (scope?.uiSession ?? scope?.get?.('uiSession')) as {
+            current?: { subscribe?: (listener: () => void) => () => void };
           } | undefined;
           if (ui?.current && typeof ui.current.subscribe === 'function') {
             unsubUi = ui.current.subscribe(sync);
@@ -891,8 +907,14 @@ moduleLoader.load({
           try {
           // 模型栏在部分主题（如 dsh-claude-style）中是输入框卡片下方的独立行，
           // 不在 [data-composer-card] 的矩形内部；因此锚点必须同时覆盖输入框卡片和模型工具栏整行。
-          const modelButtons = Array.from(document.querySelectorAll<HTMLElement>('[data-selection-focus]'))
-            .filter(b => b.getBoundingClientRect().height > 0);
+          // 用当前模型的 data-provider-id 反查所属按钮，而不是依赖仅键盘聚焦才出现的 data-selection-focus。
+          const modelButtons: HTMLElement[] = [];
+          for (const label of Array.from(document.querySelectorAll<HTMLElement>('[data-provider-id]'))) {
+            const button = label.closest('button');
+            if (button && button.getAttribute('aria-haspopup') === 'menu' && button.getBoundingClientRect().height > 0 && !modelButtons.includes(button)) {
+              modelButtons.push(button);
+            }
+          }
           const composerCards = Array.from(document.querySelectorAll<HTMLElement>('[data-composer-card]'))
             .filter(c => c.getBoundingClientRect().height > 0);
           // 兼容主题改写：找不到标准标记时，用可见输入编辑器（contenteditable）或底部工具栏反推卡片容器。

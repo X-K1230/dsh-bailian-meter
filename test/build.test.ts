@@ -18,6 +18,8 @@ test("客户端产物保留 DSH 可执行脚本格式，不生成 ESM 模块标�
   assert.match(code, /BADGE_H = 24/);
   assert.match(code, /desktop-mode/);
   assert.match(code, /data-provider-id/);
+  assert.match(code, /aria-haspopup="menu"\] \[data-provider-id\]/);
+  assert.doesNotMatch(code, /querySelectorAll<HTMLElement>\('\[data-selection-focus\]'\)/);
   assert.match(code, /isBailianProvider/);
   assert.match(code, /桌面模式/);
   assert.doesNotMatch(code, /^\s*(?:import|export)\b/m);

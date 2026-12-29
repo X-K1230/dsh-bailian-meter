@@ -87,9 +87,12 @@ moduleLoader.load({
             return configuredIds.includes(provider) || looksLikeBailianProvider(provider);
         }
         function readDomProvider() {
+            var _a;
             if (typeof document === 'undefined')
                 return null;
-            const el = document.querySelector('[data-selection-focus] [data-provider-id], [data-selection-focus][data-provider-id]');
+            // data-selection-focus 只在键盘聚焦模型按钮时才存在，不能用它当选择器；
+            // 模型按钮的当前选项始终渲染 <span data-provider-id>。
+            const el = (_a = document.querySelector('button[aria-haspopup="menu"] [data-provider-id]')) !== null && _a !== void 0 ? _a : document.querySelector('[data-provider-id]');
             const id = el && el.getAttribute('data-provider-id');
             return id && id.trim() ? id.trim() : null;
         }
@@ -98,21 +101,24 @@ moduleLoader.load({
         function useCurrentProvider() {
             const [provider, setProvider] = useState(() => readDomProvider());
             useEffect(() => {
+                var _a;
+                var _b;
                 let unsubUi = null;
                 let unsubSelected = null;
                 let currentSelectedStore = null;
                 const sync = () => {
-                    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o;
-                    var _p, _q;
+                    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r;
+                    var _s, _t, _u, _v, _w;
                     let next = null;
                     try {
-                        const ui = (ctxRef === null ? undefined : ctxRef.get('uiSession'));
-                        const value = (_a = ui === null || ui === void 0 ? void 0 : ui.current) === null || _a === void 0 ? void 0 : _a.value;
+                        const scope = ctxRef;
+                        const ui = ((_s = scope === null || scope === void 0 ? void 0 : scope.uiSession) !== null && _s !== void 0 ? _s : (_a = scope === null || scope === void 0 ? void 0 : scope.get) === null || _a === void 0 ? void 0 : _a.call(scope, 'uiSession'));
+                        const value = (_b = ui === null || ui === void 0 ? void 0 : ui.current) === null || _b === void 0 ? void 0 : _b.value;
                         const sessionId = value === null || value === void 0 ? void 0 : value.key;
                         if (value !== undefined && typeof sessionId === 'string' && sessionId !== '') {
                             let face;
                             try {
-                                face = (_p = (_c = (_b = value.keyedHooks) === null || _b === void 0 ? void 0 : _b.projection) === null || _c === void 0 ? void 0 : _c.call(_b, 'modelSelection')) !== null && _p !== void 0 ? _p : (_g = (_f = (_e = (_d = value.hooks) === null || _d === void 0 ? void 0 : _d.session) === null || _e === void 0 ? void 0 : _e.projections) === null || _f === void 0 ? void 0 : _f.faceOf) === null || _g === void 0 ? void 0 : _g.call(_f, 'modelSelection');
+                                face = (_t = (_d = (_c = value.keyedHooks) === null || _c === void 0 ? void 0 : _c.projection) === null || _d === void 0 ? void 0 : _d.call(_c, 'modelSelection')) !== null && _t !== void 0 ? _t : (_h = (_g = (_f = (_e = value.hooks) === null || _e === void 0 ? void 0 : _e.session) === null || _f === void 0 ? void 0 : _f.projections) === null || _g === void 0 ? void 0 : _g.faceOf) === null || _h === void 0 ? void 0 : _h.call(_g, 'modelSelection');
                             }
                             catch {
                                 face = undefined;
@@ -124,18 +130,18 @@ moduleLoader.load({
                                     if (typeof face.subscribe === 'function')
                                         unsubSelected = face.subscribe(sync);
                                 }
-                                const projection = (_h = face.getSnapshot) === null || _h === void 0 ? void 0 : _h.call(face);
-                                const chosen = (_q = (_j = projection === null || projection === void 0 ? void 0 : projection.next) === null || _j === void 0 ? void 0 : _j.provider) !== null && _q !== void 0 ? _q : (_k = projection === null || projection === void 0 ? void 0 : projection.lastUsed) === null || _k === void 0 ? void 0 : _k.provider;
+                                const projection = (_j = face.getSnapshot) === null || _j === void 0 ? void 0 : _j.call(face);
+                                const chosen = (_v = (_u = (_k = projection === null || projection === void 0 ? void 0 : projection.pending) === null || _k === void 0 ? void 0 : _k.provider) !== null && _u !== void 0 ? _u : (_l = projection === null || projection === void 0 ? void 0 : projection.next) === null || _l === void 0 ? void 0 : _l.provider) !== null && _v !== void 0 ? _v : (_m = projection === null || projection === void 0 ? void 0 : projection.lastUsed) === null || _m === void 0 ? void 0 : _m.provider;
                                 if (typeof chosen === 'string' && chosen !== '')
                                     next = chosen;
                             }
                         }
                         if (next === null) {
-                            const directories = (ctxRef === null ? undefined : ctxRef.get('modelDirectories'));
+                            const directories = ((_w = scope === null || scope === void 0 ? void 0 : scope.modelDirectories) !== null && _w !== void 0 ? _w : (_o = scope === null || scope === void 0 ? void 0 : scope.get) === null || _o === void 0 ? void 0 : _o.call(scope, 'modelDirectories'));
                             if (typeof sessionId === 'string' && directories && typeof directories.directoryFor === 'function') {
-                                const store = (_l = directories.directoryFor(sessionId)) === null || _l === void 0 ? void 0 : _l.store;
-                                const current = (_m = store === null || store === void 0 ? void 0 : store.getSnapshot) === null || _m === void 0 ? void 0 : _m.call(store);
-                                if (typeof ((_o = current === null || current === void 0 ? void 0 : current.current) === null || _o === void 0 ? void 0 : _o.provider) === 'string' && current.current.provider !== '')
+                                const store = (_p = directories.directoryFor(sessionId)) === null || _p === void 0 ? void 0 : _p.store;
+                                const current = (_q = store === null || store === void 0 ? void 0 : store.getSnapshot) === null || _q === void 0 ? void 0 : _q.call(store);
+                                if (typeof ((_r = current === null || current === void 0 ? void 0 : current.current) === null || _r === void 0 ? void 0 : _r.provider) === 'string' && current.current.provider !== '')
                                     next = current.current.provider;
                             }
                         }
@@ -148,7 +154,8 @@ moduleLoader.load({
                     setProvider(previous => previous === next ? previous : next);
                 };
                 try {
-                    const ui = (ctxRef === null ? undefined : ctxRef.get('uiSession'));
+                    const scope = ctxRef;
+                    const ui = ((_b = scope === null || scope === void 0 ? void 0 : scope.uiSession) !== null && _b !== void 0 ? _b : (_a = scope === null || scope === void 0 ? void 0 : scope.get) === null || _a === void 0 ? void 0 : _a.call(scope, 'uiSession'));
                     if ((ui === null || ui === void 0 ? void 0 : ui.current) && typeof ui.current.subscribe === 'function') {
                         unsubUi = ui.current.subscribe(sync);
                     }
@@ -730,8 +737,14 @@ moduleLoader.load({
                     try {
                         // 模型栏在部分主题（如 dsh-claude-style）中是输入框卡片下方的独立行，
                         // 不在 [data-composer-card] 的矩形内部；因此锚点必须同时覆盖输入框卡片和模型工具栏整行。
-                        const modelButtons = Array.from(document.querySelectorAll('[data-selection-focus]'))
-                            .filter(b => b.getBoundingClientRect().height > 0);
+                        // 用当前模型的 data-provider-id 反查所属按钮，而不是依赖仅键盘聚焦才出现的 data-selection-focus。
+                        const modelButtons = [];
+                        for (const label of Array.from(document.querySelectorAll('[data-provider-id]'))) {
+                            const button = label.closest('button');
+                            if (button && button.getAttribute('aria-haspopup') === 'menu' && button.getBoundingClientRect().height > 0 && !modelButtons.includes(button)) {
+                                modelButtons.push(button);
+                            }
+                        }
                         const composerCards = Array.from(document.querySelectorAll('[data-composer-card]'))
                             .filter(c => c.getBoundingClientRect().height > 0);
                         // 兼容主题改写：找不到标准标记时，用可见输入编辑器（contenteditable）或底部工具栏反推卡片容器。
