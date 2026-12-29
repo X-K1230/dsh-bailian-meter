@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { clampPercent, isLoginRequired, parseCliError, parseUsageOutput, toNumber } from "../src/normalize.js";
 import { classifyCliFailure } from "../src/cli.js";
+import { tokenPlanIdsFromEditor } from "../src/config.js";
 
 test("toNumber 与 clampPercent 只接受有限数字或数字字符串", () => {
   assert.equal(toNumber("0.21"), 0.21);
@@ -71,4 +72,11 @@ test("classifyCliFailure 识别 Windows cmd.exe 找不到 bl 的退出码与文�
     classifyCliFailure({ exitCode: 3, timedOut: false, spawnError: null, stderr: '{"error":{"code":3}}' }),
     null,
   );
+});
+
+test("tokenPlanIdsFromEditor 支持 Loader entry.options.config 结构", () => {
+  const rows = [
+    { entry: { options: { config: { providers: { "my-plan": { baseURL: "https://token-plan.cn-beijing.maas.aliyuncs.com/v1" } } } } }, inherited: {}, override: {} },
+  ];
+  assert.deepEqual(tokenPlanIdsFromEditor(rows), ["my-plan"]);
 });

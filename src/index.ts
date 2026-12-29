@@ -9,6 +9,7 @@ import {
   DEFAULT_CACHE_MS,
   DEFAULT_TIMEOUT_MS,
   SUBSCRIPTION_PAGE,
+  tokenPlanIdsFromConfig,
   tokenPlanIdsFromEditor,
   tokenPlanIdsFromForms,
 } from "./config.js";
@@ -150,6 +151,23 @@ export class BailianMeterGateway extends TypertRemoteService {
         ? this.config.providerIds.filter((id) => typeof id === "string" && id.trim() !== "")
         : [],
     );
+    let loader: unknown;
+    try {
+      loader = typeof this.ctx.get === "function" ? this.ctx.get("loader") : undefined;
+    } catch {
+      loader = undefined;
+    }
+    if (isRecord(loader) && typeof loader.entries === "function") {
+      try {
+        const entries: unknown = loader.entries.call(loader);
+        for (const entry of Array.isArray(entries) ? entries : []) {
+          if (!isRecord(entry) || !isRecord(entry.options)) continue;
+          for (const id of tokenPlanIdsFromConfig(entry.options.config)) ids.add(id);
+        }
+      } catch {
+        // loader 只是其中一个来源，继续尝试其它来源。
+      }
+    }
     let editor: unknown;
     try {
       editor = typeof this.ctx.get === "function" ? this.ctx.get("configEditor") : undefined;

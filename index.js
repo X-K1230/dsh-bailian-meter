@@ -1,7 +1,7 @@
 import z from "@deepseek-ai/schemastery";
 import { TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
 import { queryTokenPlanUsage } from "./cli.js";
-import { DEFAULT_CACHE_MS, DEFAULT_TIMEOUT_MS, SUBSCRIPTION_PAGE, tokenPlanIdsFromEditor, tokenPlanIdsFromForms, } from "./config.js";
+import { DEFAULT_CACHE_MS, DEFAULT_TIMEOUT_MS, SUBSCRIPTION_PAGE, tokenPlanIdsFromConfig, tokenPlanIdsFromEditor, tokenPlanIdsFromForms, } from "./config.js";
 import { DESKTOP_ROUTE, DesktopManager, isSameOriginRequest, readJsonBody, } from "./desktop.js";
 const PROVIDER_IDS_CACHE_MS = 60 * 1000;
 export const Config = z.object({
@@ -116,6 +116,27 @@ export class BailianMeterGateway extends TypertRemoteService {
         const ids = new Set(Array.isArray(this.config.providerIds)
             ? this.config.providerIds.filter((id) => typeof id === "string" && id.trim() !== "")
             : []);
+        let loader;
+        try {
+            loader = typeof this.ctx.get === "function" ? this.ctx.get("loader") : undefined;
+        }
+        catch {
+            loader = undefined;
+        }
+        if (isRecord(loader) && typeof loader.entries === "function") {
+            try {
+                const entries = loader.entries.call(loader);
+                for (const entry of Array.isArray(entries) ? entries : []) {
+                    if (!isRecord(entry) || !isRecord(entry.options))
+                        continue;
+                    for (const id of tokenPlanIdsFromConfig(entry.options.config))
+                        ids.add(id);
+                }
+            }
+            catch {
+                // loader 只是其中一个来源，继续尝试其它来源。
+            }
+        }
         let editor;
         try {
             editor = typeof this.ctx.get === "function" ? this.ctx.get("configEditor") : undefined;
