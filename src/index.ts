@@ -19,6 +19,7 @@ import {
   isSameOriginRequest,
   readJsonBody,
 } from "./desktop.js";
+import type { DesktopState } from "./desktop.js";
 import type { MeterPayload, ProviderList } from "./protocol.js";
 
 const PROVIDER_IDS_CACHE_MS = 60 * 1000;
@@ -221,6 +222,14 @@ export class BailianMeterGateway extends TypertRemoteService {
   async refresh(): Promise<MeterPayload> {
     this.cache = null;
     return this.read();
+  }
+
+  desktopState(): DesktopState {
+    return this.desktop.state();
+  }
+
+  setDesktopMode(enabled: boolean): Promise<DesktopState> {
+    return this.desktop.setEnabled(enabled);
   }
 
   private async collect(): Promise<MeterPayload> {

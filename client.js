@@ -19,14 +19,20 @@ moduleLoader.load({
             create: passThrough,
             decode: (value) => value,
         });
-        const descriptor = (method, typeSymbol) => ({
+        const descriptor = (method, typeSymbol, parameters = []) => ({
             id: `${PACKAGE}#bailianMeter/${method}`,
             service: 'bailianMeter',
             namespace: 'bailianMeter',
             method,
             invocation: { kind: 'direct' },
-            parameters: [],
+            parameters,
             result: strict(typeSymbol),
+        });
+        const booleanParameter = (name) => ({
+            name,
+            wire: name,
+            source: 'json',
+            codec: strict(`${PACKAGE}#BailianMeter${name}Param`),
         });
         const REMOTE = {
             package: PACKAGE,
@@ -34,6 +40,8 @@ moduleLoader.load({
                 descriptor('read', `${PACKAGE}#BailianMeterReadResult`),
                 descriptor('refresh', `${PACKAGE}#BailianMeterReadResult`),
                 descriptor('providerIds', `${PACKAGE}#BailianMeterProvidersResult`),
+                descriptor('desktopState', `${PACKAGE}#BailianMeterDesktopStateResult`),
+                descriptor('setDesktopMode', `${PACKAGE}#BailianMeterDesktopModeStateResult`, [booleanParameter('enabled')]),
             ],
         };
         let ctxRef = null;
@@ -184,37 +192,57 @@ moduleLoader.load({
             const [busy, setBusy] = useState(false);
             const [error, setError] = useState(null);
             const load = useCallback(() => {
-                if (typeof fetch !== 'function')
-                    return;
-                fetch(DESKTOP_ROUTE, { cache: 'no-store', credentials: 'same-origin' })
-                    .then(async (response) => {
-                    const body = await response.json().catch(() => ({}));
-                    if (response.ok)
-                        setState(body);
-                })
-                    .catch(() => { });
+                // 优先走 DSH 已认证的 Remote 网关，避免浏览器/桌面协议下的 HTTP 401；失败再退回同源 HTTP。
+                invokeRemote('desktopState')
+                    .then((body) => { if (body && typeof body.enabled === 'boolean')
+                    setState(body); })
+                    .catch(() => {
+                    if (typeof fetch !== 'function')
+                        return;
+                    fetch(DESKTOP_ROUTE, { cache: 'no-store', credentials: 'same-origin' })
+                        .then(async (response) => {
+                        const body = await response.json().catch(() => ({}));
+                        if (response.ok)
+                            setState(body);
+                    })
+                        .catch(() => { });
+                });
             }, []);
             useEffect(() => {
-                load();
-                const timer = window.setInterval(load, 8000);
-                return () => window.clearInterval(timer);
+                const timer = window.setTimeout(load, 1500);
+                const interval = window.setInterval(load, 8000);
+                return () => { window.clearTimeout(timer); window.clearInterval(interval); };
             }, [load]);
             const toggle = useCallback((enabled) => {
-                if (typeof fetch !== 'function')
-                    return;
                 setBusy(true);
                 setError(null);
-                fetch(DESKTOP_ROUTE, {
-                    method: 'POST', cache: 'no-store', credentials: 'same-origin',
-                    headers: { 'content-type': 'application/json' },
-                    body: JSON.stringify({ enabled }),
-                })
-                    .then(async (response) => {
-                    const body = await response.json().catch(() => ({}));
+                const applyResult = (body) => {
+                    if (!body || typeof body.enabled !== 'boolean')
+                        throw new Error('桌面模式返回了无效状态');
                     setState(body);
-                    if (!response.ok || body.ok === false) {
-                        setError(typeof body.reason === 'string' && body.reason !== '' ? body.reason : `桌面模式设置失败（HTTP ${response.status}）`);
+                    if (body.ok === false) {
+                        setError(typeof body.reason === 'string' && body.reason !== '' ? body.reason : '桌面模式开启失败');
                     }
+                };
+                invokeRemote('setDesktopMode', enabled)
+                    .then(applyResult)
+                    .catch(() => {
+                    if (typeof fetch !== 'function') {
+                        setError('桌面模式服务尚未连接');
+                        return;
+                    }
+                    fetch(DESKTOP_ROUTE, {
+                        method: 'POST', cache: 'no-store', credentials: 'same-origin',
+                        headers: { 'content-type': 'application/json' },
+                        body: JSON.stringify({ enabled }),
+                    })
+                        .then(async (response) => {
+                        const body = await response.json().catch(() => ({}));
+                        applyResult(body);
+                        if (!response.ok && body.ok !== false)
+                            setError(`桌面模式设置失败（HTTP ${response.status}）`);
+                    })
+                        .catch((err) => setError(err instanceof Error ? err.message : String(err)));
                 })
                     .catch((err) => setError(err instanceof Error ? err.message : String(err)))
                     .finally(() => setBusy(false));
@@ -387,13 +415,13 @@ moduleLoader.load({
                 problem: humanizeError(payloadError || deliveryError || null, payloadDetail),
             };
         }
-        async function invokeRemote(method) {
+        async function invokeRemote(method, ...args) {
             await mountReady;
             const remote = (ctxRef === null ? undefined : ctxRef.get('remote.bailianMeter'));
             if (!remote || typeof remote[method] !== 'function')
                 throw new Error('remote-unavailable');
             const call = remote[method];
-            const result = await call();
+            const result = await call(...args);
             if (!result || typeof result !== 'object')
                 throw new Error('remote-failed');
             const envelope = result;

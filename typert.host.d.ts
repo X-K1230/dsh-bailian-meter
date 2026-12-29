@@ -9,6 +9,16 @@ export interface ResultCodec {
     encode?: (value: unknown) => unknown;
     decode?: (value: unknown) => unknown;
 }
+export interface ParameterCodec extends ResultCodec {
+    jsonSchema: Record<string, unknown>;
+}
+export interface ParameterDescriptor {
+    name: string;
+    wire: string;
+    source: "json";
+    codec: ParameterCodec;
+    strictCodec: ParameterCodec;
+}
 export interface Invocation {
     id: string;
     service: "bailianMeter";
@@ -17,7 +27,7 @@ export interface Invocation {
     invocation: {
         kind: "direct";
     };
-    parameters: unknown[];
+    parameters: ParameterDescriptor[];
     result: ResultCodec;
 }
 export interface HostManifest {

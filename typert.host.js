@@ -59,6 +59,37 @@ function parseProviderList(value) {
             fail("providers.ids[]", "字符串");
     return value;
 }
+function parseDesktopState(value) {
+    if (!isRecord(value))
+        fail("desktop", "对象");
+    if (typeof value.ok !== "boolean")
+        fail("desktop.ok", "布尔值");
+    if (typeof value.enabled !== "boolean")
+        fail("desktop.enabled", "布尔值");
+    if (typeof value.running !== "boolean")
+        fail("desktop.running", "布尔值");
+    if (typeof value.available !== "boolean")
+        fail("desktop.available", "布尔值");
+    nullableString("desktop.reason", value.reason);
+    return value;
+}
+function booleanParam(name) {
+    const schema = () => ({
+        ...codec(`${PACKAGE}#BailianMeter${name}Param`, (value) => {
+            if (typeof value !== "boolean")
+                fail(name, "布尔值");
+            return value;
+        }),
+        jsonSchema: { type: "boolean" },
+    });
+    return {
+        name,
+        wire: name,
+        source: "json",
+        codec: schema(),
+        strictCodec: schema(),
+    };
+}
 const invocation = (method, parameters, resultCodec) => ({
     id: `${PACKAGE}#bailianMeter/${method}`,
     service: "bailianMeter",
@@ -76,6 +107,8 @@ export const TYPERT = {
         invocation("read", [], result("Read", parsePayload)),
         invocation("refresh", [], result("Read", parsePayload)),
         invocation("providerIds", [], result("Providers", parseProviderList)),
+        invocation("desktopState", [], result("DesktopState", parseDesktopState)),
+        invocation("setDesktopMode", [booleanParam("enabled")], result("DesktopModeState", parseDesktopState)),
     ],
     model: { services: [], events: [], objects: [] },
 };

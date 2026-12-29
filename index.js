@@ -196,6 +196,12 @@ export class BailianMeterGateway extends TypertRemoteService {
         this.cache = null;
         return this.read();
     }
+    desktopState() {
+        return this.desktop.state();
+    }
+    setDesktopMode(enabled) {
+        return this.desktop.setEnabled(enabled);
+    }
     async collect() {
         const timeoutMs = numberOr(this.config.timeoutMs, DEFAULT_TIMEOUT_MS);
         const result = await queryTokenPlanUsage({ timeoutMs });

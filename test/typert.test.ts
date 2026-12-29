@@ -9,10 +9,10 @@ function byMethod(method: string): Invocation {
   return item;
 }
 
-test("Host 清单只暴露三个 bailianMeter direct 调用", () => {
+test("Host 清单只暴露五个 bailianMeter direct 调用", () => {
   assert.equal(TYPERT.package, PACKAGE);
   assert.equal(TYPERT.face, "host");
-  assert.deepEqual(TYPERT.invocations.map((item) => item.method), ["read", "refresh", "providerIds"]);
+  assert.deepEqual(TYPERT.invocations.map((item) => item.method), ["read", "refresh", "providerIds", "desktopState", "setDesktopMode"]);
   for (const item of TYPERT.invocations) {
     assert.equal(item.id, `${PACKAGE}#bailianMeter/${item.method}`);
     assert.equal(item.service, "bailianMeter");
@@ -26,6 +26,9 @@ test("strict codec 提供 create() 工厂，且类型符号与客户端逐字一
   assert.equal(byMethod("read").result.typeSymbol, `${PACKAGE}#BailianMeterReadResult`);
   assert.equal(byMethod("refresh").result.typeSymbol, `${PACKAGE}#BailianMeterReadResult`);
   assert.equal(byMethod("providerIds").result.typeSymbol, `${PACKAGE}#BailianMeterProvidersResult`);
+  assert.deepEqual(byMethod("setDesktopMode").parameters.map((p) => p.wire), ["enabled"]);
+  assert.equal(byMethod("setDesktopMode").parameters[0]?.source, "json");
+  assert.throws(() => byMethod("setDesktopMode").parameters[0]!.codec.create().parse("yes"), /enabled/);
   for (const item of TYPERT.invocations) {
     assert.equal(typeof item.result.create, "function");
     assert.equal(typeof item.result.create().parse, "function");

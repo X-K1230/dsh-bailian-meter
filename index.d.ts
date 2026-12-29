@@ -1,6 +1,7 @@
 import type { Context } from "@deepseek-ai/cordis";
 import z from "@deepseek-ai/schemastery";
 import { TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
+import type { DesktopState } from "./desktop.js";
 import type { MeterPayload, ProviderList } from "./protocol.js";
 export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     timeoutMs: z<number, number, "defined">;
@@ -42,6 +43,8 @@ export declare class BailianMeterGateway extends TypertRemoteService {
     private collectProviderIds;
     read(): Promise<MeterPayload>;
     refresh(): Promise<MeterPayload>;
+    desktopState(): DesktopState;
+    setDesktopMode(enabled: boolean): Promise<DesktopState>;
     private collect;
 }
 export default BailianMeterGateway;

@@ -1,6 +1,6 @@
 {
   "name": "@x-k1230/dsh-bailian-meter",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Claude-inspired monthly Bailian Token Plan meter for DeepSeek Harness. Requires the local Bailian CLI (bailian-cli) to be installed and signed in.",
   "license": "MIT",
   "private": true,

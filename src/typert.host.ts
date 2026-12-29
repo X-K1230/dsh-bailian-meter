@@ -17,13 +17,25 @@ export interface ResultCodec {
   decode?: (value: unknown) => unknown;
 }
 
+export interface ParameterCodec extends ResultCodec {
+  jsonSchema: Record<string, unknown>;
+}
+
+export interface ParameterDescriptor {
+  name: string;
+  wire: string;
+  source: "json";
+  codec: ParameterCodec;
+  strictCodec: ParameterCodec;
+}
+
 export interface Invocation {
   id: string;
   service: "bailianMeter";
   namespace: "bailianMeter";
   method: string;
   invocation: { kind: "direct" };
-  parameters: unknown[];
+  parameters: ParameterDescriptor[];
   result: ResultCodec;
 }
 
@@ -91,7 +103,34 @@ function parseProviderList(value: unknown): Record<string, unknown> {
   return value;
 }
 
-const invocation = (method: string, parameters: unknown[], resultCodec: ResultCodec): Invocation => ({
+function parseDesktopState(value: unknown): Record<string, unknown> {
+  if (!isRecord(value)) fail("desktop", "对象");
+  if (typeof value.ok !== "boolean") fail("desktop.ok", "布尔值");
+  if (typeof value.enabled !== "boolean") fail("desktop.enabled", "布尔值");
+  if (typeof value.running !== "boolean") fail("desktop.running", "布尔值");
+  if (typeof value.available !== "boolean") fail("desktop.available", "布尔值");
+  nullableString("desktop.reason", value.reason);
+  return value;
+}
+
+function booleanParam(name: string): ParameterDescriptor {
+  const schema = (): ParameterCodec => ({
+    ...codec(`${PACKAGE}#BailianMeter${name}Param`, (value: unknown) => {
+      if (typeof value !== "boolean") fail(name, "布尔值");
+      return value;
+    }),
+    jsonSchema: { type: "boolean" },
+  });
+  return {
+    name,
+    wire: name,
+    source: "json",
+    codec: schema(),
+    strictCodec: schema(),
+  };
+}
+
+const invocation = (method: string, parameters: ParameterDescriptor[], resultCodec: ResultCodec): Invocation => ({
   id: `${PACKAGE}#bailianMeter/${method}`,
   service: "bailianMeter",
   namespace: "bailianMeter",
@@ -109,6 +148,8 @@ export const TYPERT: HostManifest = {
     invocation("read", [], result("Read", parsePayload)),
     invocation("refresh", [], result("Read", parsePayload)),
     invocation("providerIds", [], result("Providers", parseProviderList)),
+    invocation("desktopState", [], result("DesktopState", parseDesktopState)),
+    invocation("setDesktopMode", [booleanParam("enabled")], result("DesktopModeState", parseDesktopState)),
   ],
   model: { services: [], events: [], objects: [] },
 };
