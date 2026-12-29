@@ -115,8 +115,9 @@ interface MeterCardProps {
   onMouseLeave: () => void;
 }
 
-const moduleLoader = (window as unknown as { __ModuleLoader__: ModuleLoader }).__ModuleLoader__;
-moduleLoader.load({
+// 不声明顶层变量：DSH 0.4 会把客户端 bundle 当普通脚本执行，页面已有全局 const moduleLoader，
+// 重复声明会让整个 bundle 抛 SyntaxError 而完全不执行。
+(window as unknown as { __ModuleLoader__: ModuleLoader }).__ModuleLoader__.load({
   id: '@x-k1230/dsh-bailian-meter',
   factory(require) {
     const React = require('react') as typeof import('react');

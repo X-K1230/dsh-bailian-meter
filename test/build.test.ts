@@ -26,6 +26,7 @@ test("客户端产物保留 DSH 可执行脚本格式，不生成 ESM 模块标�
   assert.match(code, /inject: \['slots', 'remote'\]/);
   assert.match(code, /桌面模式/);
   assert.doesNotMatch(code, /^\s*(?:import|export)\b/m);
+  assert.doesNotMatch(code, /^const moduleLoader\b/m);
 });
 
 test("桌面模式辅助文件随包发布，Host 可由路径启动 Electron helper", () => {
