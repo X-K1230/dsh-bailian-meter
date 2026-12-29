@@ -113,11 +113,19 @@ export class BailianMeterGateway extends TypertRemoteService {
           const related = rows
             .filter((row) => isRecord(row) && typeof row.id === "string" && /bailian|meter/.test(row.id))
             .map(pick);
-          this.writeClientDiag(JSON.stringify({ kind: "host-client-graph", count: rows.length, related }));
+          const rawRows = rows.filter((row) => isRecord(row) && typeof row.id === "string" && /bailian|meter/.test(row.id));
+          this.writeClientDiag(JSON.stringify({ kind: "host-client-graph", count: rows.length, related, raw: rawRows.map((r) => JSON.stringify(r).slice(0, 800)) }));
         } catch (error) {
           this.writeClientDiag(JSON.stringify({ kind: "host-client-graph-error", message: error instanceof Error ? error.message : String(error) }));
         }
       };
+      try {
+        const mod = modules as { onGraphChanged?: (cb: () => void) => () => void; onRebuilt?: (cb: (id: string, rev: string) => void) => () => void } | undefined;
+        if (typeof mod?.onGraphChanged === "function") {
+          const off = mod.onGraphChanged(() => { setTimeout(dump, 50); });
+          scope.effect?.(() => off, "dsh-bailian-meter: client graph changed diag");
+        }
+      } catch { /* 诊断监听失败不影响主流程 */ }
       const timer = setTimeout(dump, 1800);
       timer.unref?.();
       scope.effect?.(() => () => { clearTimeout(timer); }, "dsh-bailian-meter: client graph diag");
