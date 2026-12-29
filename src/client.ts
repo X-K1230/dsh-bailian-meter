@@ -664,19 +664,41 @@ moduleLoader.load({
         if (typeof document === 'undefined') return undefined;
         let raf = 0;
         function update(): void {
-          const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-composer-card]'));
-          // 多个输入框（如分栏）时取当前视口内可见的那个，或最后一个
-          const target = cards.filter(c => c.getBoundingClientRect().height > 0).pop();
-          if (!target) {
+          // 模型栏在部分主题（如 dsh-claude-style）中是输入框卡片下方的独立行，
+          // 不在 [data-composer-card] 的矩形内部；因此锚点必须同时覆盖输入框卡片和模型工具栏整行。
+          const modelButtons = Array.from(document.querySelectorAll<HTMLElement>('[data-selection-focus]'))
+            .filter(b => b.getBoundingClientRect().height > 0);
+          const composerCards = Array.from(document.querySelectorAll<HTMLElement>('[data-composer-card]'))
+            .filter(c => c.getBoundingClientRect().height > 0);
+          const card = composerCards[composerCards.length - 1];
+          if (!card) {
             setDockPos(prev => prev.visible ? { right: 18, top: 0, visible: false } : prev);
             return;
           }
-          const rect = target.getBoundingClientRect();
-          // 放在模型栏（输入框卡片）下方，右边缘与输入框右边缘对齐；底部预留 12px 安全边距。
-          const top = Math.min(window.innerHeight - 44, rect.bottom + 8);
-          setDockPos(prev => prev.top === top && prev.right === window.innerWidth - rect.right && prev.visible
+          const cardRect = card.getBoundingClientRect();
+          let anchorBottom = cardRect.bottom;
+          // 找到模型按钮所属的工具栏行容器（向上找包含它的横向 flex 行，且行宽足够大、高度接近工具栏）
+          for (const mb of modelButtons) {
+            if (mb.getBoundingClientRect().top < cardRect.top - 200) continue;
+            let node: HTMLElement | null = mb;
+            while (node && node !== card) {
+              const cs = window.getComputedStyle(node);
+              const r = node.getBoundingClientRect();
+              if ((cs.display.includes('flex') || cs.display.includes('grid')) && r.height >= 20 && r.height <= 72 && r.width >= cardRect.width * 0.5) {
+                // 这是工具栏行容器，取它的底边与当前 anchorBottom 的较大值
+                if (r.bottom > anchorBottom - 40) anchorBottom = Math.max(anchorBottom, r.bottom);
+                break;
+              }
+              node = node.parentElement;
+            }
+            // 即使未匹配到 flex 容器，按钮自身底边也作为最低约束，防止任何重叠
+            anchorBottom = Math.max(anchorBottom, mb.getBoundingClientRect().bottom);
+          }
+          const top = Math.min(window.innerHeight - 44, anchorBottom + 10);
+          const right = Math.max(8, window.innerWidth - cardRect.right);
+          setDockPos(prev => prev.top === top && prev.right === right && prev.visible
             ? prev
-            : { right: Math.max(8, window.innerWidth - rect.right), top, visible: true });
+            : { right, top, visible: true });
         }
         function schedule(): void {
           if (raf) cancelAnimationFrame(raf);
